@@ -74,3 +74,64 @@ modbus:
         input_type: input
         data_type: uint16
         scan_interval: 5
+
+      # --- Diagnostic passerelle (4-10), table v1 : dater et attribuer une coupure ---
+      - name: Passerelle temps de fonctionnement
+        unique_id: passerelle_pac_uptime_s
+        slave: 1
+        address: 4
+        input_type: input
+        data_type: uint32          # mot fort en 4
+        unit_of_measurement: "s"
+        device_class: duration
+        state_class: total_increasing
+        scan_interval: 30
+
+      - name: Passerelle cause du démarrage
+        unique_id: passerelle_pac_reset_reason
+        slave: 1
+        address: 6
+        input_type: input
+        data_type: uint16
+        scan_interval: 60
+        # 0 inconnue, 1 mise sous tension, 2 logiciel, 3 plantage, 4 chien de garde,
+        # 5 chute de tension, 6 autre
+
+      - name: Passerelle nombre de démarrages
+        unique_id: passerelle_pac_boot_count
+        slave: 1
+        address: 7
+        input_type: input
+        data_type: uint16
+        state_class: total_increasing
+        scan_interval: 60
+
+      - name: Passerelle cycles machine ratés
+        unique_id: passerelle_pac_machine_failed_cycles
+        slave: 1
+        address: 8
+        input_type: input
+        data_type: uint16
+        state_class: total_increasing
+        scan_interval: 30
+
+      - name: Passerelle reconnexions lien
+        unique_id: passerelle_pac_link_reconnects
+        slave: 1
+        address: 9
+        input_type: input
+        data_type: uint16
+        state_class: total_increasing
+        scan_interval: 30
+
+      - name: Passerelle niveau Wi-Fi
+        unique_id: passerelle_pac_link_rssi_dbm
+        slave: 1
+        address: 10
+        input_type: input
+        data_type: int16
+        nan_value: 0x8000
+        unit_of_measurement: "dBm"
+        device_class: signal_strength
+        state_class: measurement
+        scan_interval: 30
