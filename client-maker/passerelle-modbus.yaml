@@ -1,6 +1,6 @@
 # Client de référence v0 — mode maker (architecture-systeme.md §2.6).
 #
-# Traduit la table de registres canonique (Systeme/table-registres-canonique.md)
+# Traduit la table de registres canonique (00-Systeme/table-registres-canonique.md)
 # en entités Home Assistant. C'est ICI que vit la traduction, jamais dans le firmware.
 #
 # Installation : copier le bloc « modbus: » dans configuration.yaml (ou dans un
