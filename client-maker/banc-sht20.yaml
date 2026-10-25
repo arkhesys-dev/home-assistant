@@ -1,0 +1,42 @@
+# Banc T01 — la sonde SHT20 vue comme une sonde, pas comme une PAC.
+#
+# Le firmware ne change pas : le driver drivers/test_sht20.json range la température en
+# device.thermal.outdoor_temp_c (registre 102) et l'humidité en device.thermal.return_temp_c
+# (registre 101) — table-registres-canonique.md §5. Seule la traduction en entités change,
+# et elle vit ici, côté client.
+#
+# Installation : dans passerelle-modbus.yaml (bloc « modbus: » de configuration.yaml),
+# REMPLACER les deux capteurs « PAC température extérieure » et « PAC température retour »
+# par les deux capteurs ci-dessous, dans le même hub passerelle_pac (une seule connexion TCP).
+# Garder l'en-tête et le diagnostic. Redémarrer Home Assistant.
+#
+# Retour à une vraie PAC : remettre les deux capteurs d'origine. Les unique_id diffèrent :
+# l'historique du banc ne se mélange pas à celui de la PAC.
+
+      - name: Sonde SHT20 température
+        unique_id: passerelle_pac_banc_sht20_temperature
+        slave: 1
+        address: 102               # device.thermal.outdoor_temp_c <- registre 1 de la sonde
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 5
+
+      - name: Sonde SHT20 humidité
+        unique_id: passerelle_pac_banc_sht20_humidity
+        slave: 1
+        address: 101               # device.thermal.return_temp_c <- registre 2 de la sonde
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "%"
+        device_class: humidity
+        state_class: measurement
+        scan_interval: 5

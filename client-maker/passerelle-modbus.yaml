@@ -4,16 +4,18 @@
 # en entités Home Assistant. C'est ICI que vit la traduction, jamais dans le firmware.
 #
 # Installation : copier le bloc « modbus: » dans configuration.yaml (ou dans un
-# package), remplacer host par l'IP de la passerelle (visible dans le moniteur
-# série : « wifi_sta: adresse IP ... »), puis redémarrer Home Assistant.
-# Conseil : réserver cette IP dans le routeur (bail DHCP fixe).
+# package), remplacer host par le nom de la passerelle, puis redémarrer Home Assistant.
+# Le nom (passerelle-xxxx.local) s'affiche sur la page de confirmation du portail et
+# dans le moniteur série (« wifi_sta: adresse IP ..., nom ... »). Par le nom, un
+# changement d'adresse par la box est absorbé seul : rien à régler sur la box.
+# Firmware sans mDNS (avant T01d) : mettre l'adresse IP à la place.
 #
 # 0x8000 = grandeur absente ou périmée -> entité « indisponible », jamais 0.
 
 modbus:
   - name: passerelle_pac
     type: tcp
-    host: 192.168.1.XXX
+    host: passerelle-xxxx.local
     port: 502
     timeout: 3
     sensors:
