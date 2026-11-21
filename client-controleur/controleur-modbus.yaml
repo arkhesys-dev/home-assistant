@@ -1,0 +1,321 @@
+# Client de référence v0 — Home Assistant lit le CONTRÔLEUR (banc C04).
+#
+# Traduit la table du contrôleur vers les ponts (00-Systeme/table-registres-canonique.md §6)
+# en entités Home Assistant. C'est ICI que vit la traduction, jamais dans le firmware.
+# HA lit, ne décide rien (architecture-systeme.md §10).
+#
+# Installation : copier le bloc « modbus: » dans configuration.yaml (ou dans un package),
+# remplacer host par le nom du contrôleur, puis redémarrer Home Assistant. Le nom
+# (controleur-xxxx.local) s'affiche sur la page de confirmation du portail et dans le
+# moniteur série (« wifi_sta: adresse IP ..., nom ... »).
+# Pendant C04, ce fichier REMPLACE client-maker/passerelle-modbus.yaml : la passerelle n'a
+# plus de lien canonique en TCP (préalable 3), HA la voit par le contrôleur.
+#
+# Règles de la table §6 :
+#   - unit id 1, fonction 04 (input registers), port 502 ;
+#   - 0x8000 = grandeur absente, périmée, ou passerelle invisible -> « indisponible », jamais 0 ;
+#   - « passerelle visible » (20) ≠ « disponibilité PAC » (2) : la première dit si le lien
+#     répond, la seconde si la passerelle lit encore la machine.
+
+modbus:
+  - name: controleur
+    type: tcp
+    host: controleur-xxxx.local
+    port: 502
+    timeout: 3
+
+    binary_sensors:
+      # --- 20 : la passerelle répond-elle sur le lien isolé ? ---
+      - name: Contrôleur passerelle visible
+        unique_id: controleur_gateway_visible
+        slave: 1
+        address: 20
+        input_type: input
+        device_class: connectivity
+        scan_interval: 2           # un cycle de lecture : l'étape 8 de C04 se joue à 3 cycles
+
+    sensors:
+      # --- device.thermal (100-104), relayées aux adresses de la passerelle ---
+      - name: PAC température départ
+        unique_id: controleur_device_thermal_supply_temp_c
+        slave: 1
+        address: 100
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 5
+
+      - name: PAC température retour
+        unique_id: controleur_device_thermal_return_temp_c
+        slave: 1
+        address: 101
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 5
+
+      - name: PAC température extérieure
+        unique_id: controleur_device_thermal_outdoor_temp_c
+        slave: 1
+        address: 102
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 5
+
+      - name: PAC température ECS
+        unique_id: controleur_device_thermal_dhw_temp_c
+        slave: 1
+        address: 103
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 5
+
+      - name: PAC débit
+        unique_id: controleur_device_thermal_flow_rate_l_min
+        slave: 1
+        address: 104
+        input_type: input
+        data_type: uint16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "L/min"
+        device_class: volume_flow_rate
+        state_class: measurement
+        scan_interval: 5
+
+      # --- device.status (200-203) : 0 / 1, sauf SG-Ready 1-4 ---
+      - name: PAC compresseur en marche
+        unique_id: controleur_device_status_compressor_on
+        slave: 1
+        address: 200
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 5
+
+      - name: PAC défaut actif
+        unique_id: controleur_device_status_fault_active
+        slave: 1
+        address: 201
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 5
+
+      - name: PAC appel d'appoint
+        unique_id: controleur_device_status_backup_call_out
+        slave: 1
+        address: 202
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 5
+
+      - name: PAC mode SG-Ready
+        unique_id: controleur_device_status_sg_ready_mode
+        slave: 1
+        address: 203
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 5
+
+      # --- device.demand (300-301) ---
+      - name: PAC consigne chauffage
+        unique_id: controleur_device_demand_heating_setpoint_c
+        slave: 1
+        address: 300
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        scan_interval: 30
+
+      - name: PAC consigne ECS
+        unique_id: controleur_device_demand_dhw_setpoint_c
+        slave: 1
+        address: 301
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        scan_interval: 30
+
+      # --- device.telemetry (400) ---
+      - name: PAC puissance électrique
+        unique_id: controleur_device_telemetry_electrical_power_w
+        slave: 1
+        address: 400
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        scan_interval: 5
+
+      # --- En-tête du contrôleur (0-10) : « la machine » y est la passerelle ---
+      - name: Contrôleur disponibilité PAC
+        unique_id: controleur_device_status_availability
+        slave: 1
+        address: 2
+        input_type: input
+        data_type: uint16
+        scan_interval: 5
+        # 0 inconnu (passerelle invisible), 1 ok, 2 liaison machine perdue (vue par la passerelle)
+
+      - name: Contrôleur âge des données passerelle
+        unique_id: controleur_data_age_s
+        slave: 1
+        address: 3
+        input_type: input
+        data_type: uint16
+        unit_of_measurement: "s"
+        device_class: duration
+        state_class: measurement
+        scan_interval: 5
+
+      - name: Contrôleur séquence
+        unique_id: controleur_sequence
+        slave: 1
+        address: 1
+        input_type: input
+        data_type: uint16
+        scan_interval: 5
+
+      - name: Contrôleur temps de fonctionnement
+        unique_id: controleur_uptime_s
+        slave: 1
+        address: 4
+        input_type: input
+        data_type: uint32          # mot fort en 4
+        unit_of_measurement: "s"
+        device_class: duration
+        state_class: total_increasing
+        scan_interval: 30
+
+      - name: Contrôleur cause du démarrage
+        unique_id: controleur_reset_reason
+        slave: 1
+        address: 6
+        input_type: input
+        data_type: uint16
+        scan_interval: 60
+        # 0 inconnue, 1 mise sous tension, 2 logiciel, 3 plantage, 4 chien de garde,
+        # 5 chute de tension, 6 autre
+
+      - name: Contrôleur nombre de démarrages
+        unique_id: controleur_boot_count
+        slave: 1
+        address: 7
+        input_type: input
+        data_type: uint16
+        state_class: total_increasing
+        scan_interval: 60
+
+      - name: Contrôleur lectures passerelle ratées
+        unique_id: controleur_gateway_failed_polls
+        slave: 1
+        address: 8
+        input_type: input
+        data_type: uint16
+        state_class: total_increasing
+        scan_interval: 30
+
+      - name: Contrôleur reconnexions Wi-Fi
+        unique_id: controleur_link_reconnects
+        slave: 1
+        address: 9
+        input_type: input
+        data_type: uint16
+        state_class: total_increasing
+        scan_interval: 30
+
+      - name: Contrôleur niveau Wi-Fi
+        unique_id: controleur_link_rssi_dbm
+        slave: 1
+        address: 10
+        input_type: input
+        data_type: int16
+        nan_value: 0x8000
+        unit_of_measurement: "dBm"
+        device_class: signal_strength
+        state_class: measurement
+        scan_interval: 30
+
+      # --- 21-31 : copie de l'en-tête de la passerelle (registre passerelle + 21) ---
+      # Dernier en-tête connu, gardé même passerelle invisible : il date une coupure côté
+      # passerelle. Lire avec « passerelle visible ».
+      - name: Passerelle séquence (vue du contrôleur)
+        unique_id: controleur_gateway_sequence
+        slave: 1
+        address: 22
+        input_type: input
+        data_type: uint16
+        scan_interval: 5
+
+      - name: Passerelle temps de fonctionnement (vu du contrôleur)
+        unique_id: controleur_gateway_uptime_s
+        slave: 1
+        address: 25
+        input_type: input
+        data_type: uint32          # mot fort en 25
+        unit_of_measurement: "s"
+        device_class: duration
+        state_class: total_increasing
+        scan_interval: 30
+
+      - name: Passerelle cause du démarrage (vue du contrôleur)
+        unique_id: controleur_gateway_reset_reason
+        slave: 1
+        address: 27
+        input_type: input
+        data_type: uint16
+        scan_interval: 60
+
+      - name: Passerelle nombre de démarrages (vu du contrôleur)
+        unique_id: controleur_gateway_boot_count
+        slave: 1
+        address: 28
+        input_type: input
+        data_type: uint16
+        state_class: total_increasing
+        scan_interval: 60
+
+      - name: Passerelle cycles machine ratés (vus du contrôleur)
+        unique_id: controleur_gateway_machine_failed_cycles
+        slave: 1
+        address: 29
+        input_type: input
+        data_type: uint16
+        state_class: total_increasing
+        scan_interval: 30
