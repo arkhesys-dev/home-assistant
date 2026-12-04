@@ -1,0 +1,13 @@
+# Secrets Home Assistant, jamais dans le dépôt
+secrets.yaml
+*.key
+*.pem
+
+# Réglages de poste, brouillons
+.vscode/
+_to_delete/
+
+# Système
+desktop.ini
+Thumbs.db
+~$*
