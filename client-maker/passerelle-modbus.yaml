@@ -48,6 +48,99 @@ modbus:
         state_class: measurement
         scan_interval: 5
 
+      - name: PAC température départ
+        unique_id: passerelle_pac_device_thermal_supply_temp_c
+        slave: 1
+        address: 100
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 5
+
+      - name: PAC température eau chaude sanitaire
+        unique_id: passerelle_pac_device_thermal_dhw_temp_c
+        slave: 1
+        address: 103
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 5
+        # 3276,7 = sonde absente ou en défaut sur la P20 (32767), tant que le driver n'a pas invalid_raw
+
+      - name: PAC débit
+        unique_id: passerelle_pac_device_thermal_flow_rate_l_min
+        slave: 1
+        address: 104
+        input_type: input
+        data_type: uint16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "l/min"
+        state_class: measurement
+        scan_interval: 5
+        # Échelle de la P20 à valider (registre 2077, T02)
+
+      # --- device.status (200-299) ---
+      - name: PAC mode SG Ready
+        unique_id: passerelle_pac_device_status_sg_ready_mode
+        slave: 1
+        address: 203
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 5
+
+      # --- device.demand (300-399) ---
+      - name: PAC consigne chauffage
+        unique_id: passerelle_pac_device_demand_heating_setpoint_c
+        slave: 1
+        address: 300
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        scan_interval: 5
+
+      - name: PAC consigne eau chaude sanitaire
+        unique_id: passerelle_pac_device_demand_dhw_setpoint_c
+        slave: 1
+        address: 301
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        scan_interval: 5
+
+      # --- device.telemetry (400-499) ---
+      - name: PAC puissance électrique
+        unique_id: passerelle_pac_device_telemetry_electrical_power_w
+        slave: 1
+        address: 400
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        scan_interval: 5
+
       # --- En-tête (0-99) : santé du lien machine ---
       - name: Passerelle disponibilité PAC
         unique_id: passerelle_pac_device_status_availability
@@ -137,3 +230,216 @@ modbus:
         device_class: signal_strength
         state_class: measurement
         scan_interval: 30
+
+      # --- Écriture à bail, essai T02c (D-2026-085), registres 14-20 et bloc holding 500-501 ---
+      # Présents seulement si le firmware est compilé avec GATEWAY_PAC_WRITE. Sans lui, 14-20 valent
+      # « aucune » (65535 ou 0x8000) et 500-501 répondent par une exception.
+      - name: Passerelle bail état
+        unique_id: passerelle_pac_lease_state
+        slave: 1
+        address: 20
+        input_type: input
+        data_type: uint16
+        scan_interval: 5
+        # 0 aucun, 1 en cours, 2 échu et repli appliqué, 3 repli en échec
+
+      - name: Passerelle bail restant
+        unique_id: passerelle_pac_lease_remaining_min
+        slave: 1
+        address: 17
+        input_type: input
+        data_type: uint16
+        nan_value: 65535
+        unit_of_measurement: "min"
+        scan_interval: 5
+
+      - name: Passerelle dernière valeur écrite
+        unique_id: passerelle_pac_lease_last_written
+        slave: 1
+        address: 18
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 5
+
+      - name: Passerelle écritures faites
+        unique_id: passerelle_pac_lease_writes_done
+        slave: 1
+        address: 14
+        input_type: input
+        data_type: uint16
+        state_class: total_increasing
+        scan_interval: 5
+
+      - name: Passerelle écritures refusées
+        unique_id: passerelle_pac_lease_writes_refused
+        slave: 1
+        address: 15
+        input_type: input
+        data_type: uint16
+        state_class: total_increasing
+        scan_interval: 5
+
+      - name: Passerelle relectures en désaccord
+        unique_id: passerelle_pac_lease_reread_failures
+        slave: 1
+        address: 16
+        input_type: input
+        data_type: uint16
+        state_class: total_increasing
+        scan_interval: 5
+
+      - name: Passerelle bail valeur demandée
+        unique_id: passerelle_pac_lease_value
+        slave: 1
+        address: 500
+        input_type: holding
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 5
+
+      - name: Passerelle bail durée demandée
+        unique_id: passerelle_pac_lease_minutes
+        slave: 1
+        address: 501
+        input_type: holding
+        data_type: uint16
+        unit_of_measurement: "min"
+        scan_interval: 5
+
+# Écrire depuis Home Assistant (essai T02c) : Outils de développement › Actions, action
+# « modbus.write_register », hub passerelle_pac, slave 1, address 500, value 0 (anglais) ou 7
+# (français) pour la langue de l'écran de la P20 ; address 501, value 5 à 120 pour la durée du
+# bail en minutes. Une valeur hors liste répond par l'exception 03, une écriture moins d'une
+# minute après la précédente par l'exception 06. Le bloc est déclaré par le driver phnix_p20.json.
+# Exemple de script, à coller dans scripts.yaml :
+#
+# p20_ecran_anglais_5_min:
+#   alias: P20 écran en anglais, bail 5 min
+#   sequence:
+#     - action: modbus.write_register
+#       data: {hub: passerelle_pac, slave: 1, address: 501, value: 5}
+#     - action: modbus.write_register
+#       data: {hub: passerelle_pac, slave: 1, address: 500, value: 0}
+
+  # --- Exploration de la P20 par le passe-plat, lecture seule (port 5020, unit id 2) ---
+  # Provisoire et propre à la P20 : registres de la machine lus en direct, en attendant que ces
+  # grandeurs entrent dans la table canonique. Demande un firmware avec le passe-plat, et
+  # l'écriture à bail pour le choix de la langue.
+  - name: passerelle_pac_exploration
+    type: tcp
+    host: passerelle-xxxx.local
+    port: 5020
+    timeout: 5
+    sensors:
+      - name: PAC puissance de chauffe
+        unique_id: passerelle_pac_exploration_capacity_kw
+        slave: 2
+        address: 2059
+        input_type: holding
+        data_type: uint16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: "kW"
+        device_class: power
+        state_class: measurement
+        scan_interval: 10
+
+      - name: PAC COP
+        unique_id: passerelle_pac_exploration_cop
+        slave: 2
+        address: 2060
+        input_type: holding
+        data_type: uint16
+        scale: 0.01
+        precision: 2
+        state_class: measurement
+        scan_interval: 10
+
+      # Consigne de départ que la PAC suit vraiment, corrigée par sa loi d'eau.
+      - name: PAC consigne loi d'eau
+        unique_id: passerelle_pac_exploration_compensated_setpoint_c
+        slave: 2
+        address: 2164
+        input_type: holding
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 10
+
+      # Langue de l'écran relue dans la PAC, 0 anglais, 7 français.
+      - name: PAC registre langue ecran
+        unique_id: passerelle_pac_exploration_display_language
+        slave: 2
+        address: 1025
+        input_type: holding
+        data_type: uint16
+        scan_interval: 10
+
+      # Écarts de démarrage et d'arrêt autour de la consigne, en lecture seule.
+      - name: PAC R04 écart de démarrage
+        unique_id: passerelle_pac_exploration_r04
+        slave: 2
+        address: 1160
+        input_type: holding
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: "°C"
+        state_class: measurement
+        scan_interval: 30
+
+      - name: PAC R05 écart d'arrêt
+        unique_id: passerelle_pac_exploration_r05
+        slave: 2
+        address: 1161
+        input_type: holding
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: "°C"
+        state_class: measurement
+        scan_interval: 30
+
+# Essai d'écriture à bail (T02c) : langue de l'écran de la PAC. La langue et la durée
+# du bail (5 min) partent ensemble dans la table de la passerelle (registres 500 et
+# 501). Sans nouveau choix, la passerelle remet seule la langue d'avant au bout de
+# 5 min. Un changement par minute au plus, sinon la passerelle refuse.
+template:
+  - select:
+      - name: PAC langue écran
+        unique_id: passerelle_pac_display_language_select
+        icon: mdi:translate
+        options: "{{ ['Français', 'Anglais'] }}"
+        availability: "{{ states('sensor.pac_registre_langue_ecran') | int(-1) in [0, 7] }}"
+        state: "{{ 'Anglais' if states('sensor.pac_registre_langue_ecran') | int(-1) == 0 else 'Français' }}"
+        select_option:
+          - action: modbus.write_register
+            data:
+              hub: passerelle_pac
+              slave: 1
+              address: 500
+              value:
+                - "{{ 0 if option == 'Anglais' else 7 }}"
+                - 5
+
+  # Seuils calculés, consigne de la loi d'eau moins R04 et plus R05.
+  - sensor:
+      - name: PAC seuil de démarrage
+        unique_id: passerelle_pac_start_threshold_c
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ has_value('sensor.pac_consigne_loi_d_eau') and has_value('sensor.pac_r04_ecart_de_demarrage') }}"
+        state: "{{ (states('sensor.pac_consigne_loi_d_eau') | float - states('sensor.pac_r04_ecart_de_demarrage') | float) | round(1) }}"
+
+      - name: PAC seuil d'arrêt
+        unique_id: passerelle_pac_stop_threshold_c
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ has_value('sensor.pac_consigne_loi_d_eau') and has_value('sensor.pac_r05_ecart_d_arret') }}"
+        state: "{{ (states('sensor.pac_consigne_loi_d_eau') | float + states('sensor.pac_r05_ecart_d_arret') | float) | round(1) }}"

@@ -34,6 +34,15 @@ modbus:
         device_class: connectivity
         scan_interval: 2           # un cycle de lecture : l'étape 8 de C04 se joue à 3 cycles
 
+      # --- 32 : le nœud de base répond-il sur le bus ? ---
+      - name: Nœud @20 visible
+        unique_id: controleur_node_visible
+        slave: 1
+        address: 32
+        input_type: input
+        device_class: connectivity
+        scan_interval: 2
+
     sensors:
       # --- device.thermal (100-104), relayées aux adresses de la passerelle ---
       - name: PAC température départ
@@ -319,3 +328,191 @@ modbus:
         data_type: uint16
         state_class: total_increasing
         scan_interval: 30
+
+      # --- 40-63 : copie de la table du nœud @20 (registre du nœud + 40, §7) ---
+      # Dernière copie connue, gardée même nœud invisible. Lire avec « Nœud @20 visible ».
+      - name: Nœud @20 temps de fonctionnement
+        unique_id: controleur_node_uptime_s
+        slave: 1
+        address: 44
+        input_type: input
+        data_type: uint32          # mot fort en 44
+        unit_of_measurement: "s"
+        device_class: duration
+        state_class: total_increasing
+        scan_interval: 30
+
+      - name: Nœud @20 cause du démarrage
+        unique_id: controleur_node_reset_reason
+        slave: 1
+        address: 46
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 60
+        # mêmes codes que « Contrôleur cause du démarrage »
+
+      - name: Nœud @20 mises sous tension
+        unique_id: controleur_node_resets_power_on
+        slave: 1
+        address: 51
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Nœud @20 chutes de tension
+        unique_id: controleur_node_resets_brownout
+        slave: 1
+        address: 52
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Nœud @20 redémarrages logiciels
+        unique_id: controleur_node_resets_software
+        slave: 1
+        address: 53
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Nœud @20 plantages
+        unique_id: controleur_node_resets_panic
+        slave: 1
+        address: 54
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Nœud @20 chien de garde des tâches
+        unique_id: controleur_node_resets_task_watchdog
+        slave: 1
+        address: 55
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Nœud @20 chien de garde des interruptions
+        unique_id: controleur_node_resets_interrupt_watchdog
+        slave: 1
+        address: 56
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Nœud @20 autre chien de garde
+        unique_id: controleur_node_resets_other_watchdog
+        slave: 1
+        address: 57
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Nœud @20 autres remises à zéro
+        unique_id: controleur_node_resets_other
+        slave: 1
+        address: 58
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Nœud @20 ligne d'activation EN
+        unique_id: controleur_node_enable_line
+        slave: 1
+        address: 60
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        # 0 = sans module, ou module déclenché
+        scan_interval: 5
+
+      - name: Nœud @20 K1 commandé
+        unique_id: controleur_node_k1_commanded
+        slave: 1
+        address: 61
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 5
+
+      - name: Nœud @20 relais de G1 commandé
+        unique_id: controleur_node_g1_relay_commanded
+        slave: 1
+        address: 62
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 5
+
+      - name: Nœud @20 PWM commandé
+        unique_id: controleur_node_pwm_commanded_percent
+        slave: 1
+        address: 63
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        unit_of_measurement: "%"
+        scan_interval: 5
+
+# Alertes du nœud @20. Home Assistant prévient, il ne décide rien.
+# Identifiants d'entités : ceux que Home Assistant tire des noms ci-dessus. Les vérifier dans
+# Outils de développement › États, un ancien nom peut avoir laissé un suffixe _2.
+# Pour le téléphone, ajouter sous « actions » : - action: notify.mobile_app_<téléphone>
+automation noeud_20:
+  - id: noeud_20_invisible
+    alias: Nœud @20 invisible
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.noeud_20_visible
+        to: "off"
+        for: "00:01:00"
+    actions:
+      - action: persistent_notification.create
+        data:
+          notification_id: noeud_20_invisible
+          title: Nœud @20 invisible
+          message: >-
+            Le central ne lit plus le nœud @20 depuis plus d'une minute. Vérifier son
+            alimentation et le bus. Sans nœud, la chaudière reste sur son thermostat.
+
+  - id: noeud_20_remise_a_zero
+    alias: Nœud @20 remise à zéro anormale
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id:
+          - sensor.noeud_20_chutes_de_tension
+          - sensor.noeud_20_plantages
+          - sensor.noeud_20_chien_de_garde_des_taches
+          - sensor.noeud_20_chien_de_garde_des_interruptions
+          - sensor.noeud_20_autre_chien_de_garde
+    conditions:
+      # Une hausse seulement : ni le premier relevé, ni un retour d'« indisponible ».
+      - condition: template
+        value_template: >-
+          {{ trigger.from_state is not none and trigger.to_state is not none
+             and is_number(trigger.from_state.state) and is_number(trigger.to_state.state)
+             and trigger.to_state.state | int > trigger.from_state.state | int }}
+    actions:
+      - action: persistent_notification.create
+        data:
+          title: Nœud @20 remis à zéro
+          message: >-
+            {{ trigger.to_state.name }}, compteur passé de {{ trigger.from_state.state }}
+            à {{ trigger.to_state.state }}.
