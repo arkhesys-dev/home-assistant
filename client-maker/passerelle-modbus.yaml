@@ -83,13 +83,14 @@ modbus:
         address: 104
         input_type: input
         data_type: uint16
-        scale: 0.1
-        precision: 1
+        # La table donne des dixièmes de l/min, affichés en m³/h comme sur la PAC (× 0,06).
+        scale: 0.006
+        precision: 2
         nan_value: 0x8000
-        unit_of_measurement: "l/min"
+        unit_of_measurement: "m³/h"
+        device_class: volume_flow_rate
         state_class: measurement
         scan_interval: 5
-        # Échelle de la P20 à valider (registre 2077, T02)
 
       # --- device.status (200-299) ---
       - name: PAC mode SG Ready
@@ -307,6 +308,36 @@ modbus:
         unit_of_measurement: "min"
         scan_interval: 5
 
+      # --- PAC en veille par SG Modbus (8801), essai T02f, bloc 506-507, trace 526-527 ---
+      - name: PAC veille demandée
+        unique_id: passerelle_pac_sg_modbus_value
+        slave: 1
+        address: 506
+        input_type: holding
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 5
+
+      - name: PAC veille bail restant
+        unique_id: passerelle_pac_sg_modbus_remaining_min
+        slave: 1
+        address: 526
+        input_type: holding
+        data_type: uint16
+        nan_value: 65535
+        unit_of_measurement: "min"
+        scan_interval: 5
+
+      - name: PAC veille bail état
+        unique_id: passerelle_pac_sg_modbus_state
+        slave: 1
+        address: 527
+        input_type: holding
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 5
+        # 0 aucun, 1 en cours, 2 échu et 0 confirmé, 3 retour à 0 non confirmé, repris chaque minute
+
 # Écrire depuis Home Assistant (essai T02c) : Outils de développement › Actions, action
 # « modbus.write_register », hub passerelle_pac, slave 1, address 500, value 0 (anglais) ou 7
 # (français) pour la langue de l'écran de la P20 ; address 501, value 5 à 120 pour la durée du
@@ -425,6 +456,58 @@ template:
               value:
                 - "{{ 0 if option == 'Anglais' else 7 }}"
                 - 5
+
+  # PAC en veille (SG mode 1), essai T02f. Bail de 30 min : sans nouvelle marche, la passerelle remet
+  # seule 0. Rappeler switch.turn_on avant l'échéance prolonge la veille. Le mode vraiment actif
+  # se lit sur « PAC mode SG Ready » (1 en veille, 5 normal). Aucune automatisation ici.
+  - switch:
+      - name: PAC en veille (SG mode 1)
+        unique_id: passerelle_pac_sg_modbus_switch
+        icon: mdi:power-sleep
+        availability: "{{ has_value('sensor.pac_veille_bail_etat') }}"
+        state: "{{ states('sensor.pac_veille_demandee') | int(0) == 1 and states('sensor.pac_veille_bail_etat') | int(0) in [1, 3] }}"
+        turn_on:
+          - action: modbus.write_register
+            data: {hub: passerelle_pac, slave: 1, address: 506, value: [1, 30]}
+        turn_off:
+          - action: modbus.write_register
+            data: {hub: passerelle_pac, slave: 1, address: 506, value: [0, 5]}
+
+  # R04 et R05 réglables (T02e), permanents comme à l'écran de la PAC. La passerelle tient les bornes, une
+  # écriture par minute et dix par jour pour chacun. La valeur affichée est relue dans la PAC.
+  - number:
+      - name: PAC réglage R04 démarrage
+        unique_id: passerelle_pac_r04_number
+        icon: mdi:thermometer-lines
+        unit_of_measurement: "°C"
+        min: 2
+        max: 10
+        step: 0.5
+        availability: "{{ has_value('sensor.pac_r04_ecart_de_demarrage') }}"
+        state: "{{ states('sensor.pac_r04_ecart_de_demarrage') | float }}"
+        set_value:
+          - action: modbus.write_register
+            data:
+              hub: passerelle_pac
+              slave: 1
+              address: 502
+              value: "{{ (value * 10) | round(0) | int }}"
+      - name: PAC réglage R05 arrêt
+        unique_id: passerelle_pac_r05_number
+        icon: mdi:thermometer-lines
+        unit_of_measurement: "°C"
+        min: 1
+        max: 8
+        step: 0.5
+        availability: "{{ has_value('sensor.pac_r05_ecart_d_arret') }}"
+        state: "{{ states('sensor.pac_r05_ecart_d_arret') | float }}"
+        set_value:
+          - action: modbus.write_register
+            data:
+              hub: passerelle_pac
+              slave: 1
+              address: 504
+              value: "{{ (value * 10) | round(0) | int }}"
 
   # Seuils calculés, consigne de la loi d'eau moins R04 et plus R05.
   - sensor:
