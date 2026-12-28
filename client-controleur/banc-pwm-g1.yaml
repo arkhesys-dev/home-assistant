@@ -1,0 +1,71 @@
+# Banc : régler le circulateur G1 depuis Home Assistant, de l'arrêt à la vitesse max.
+#
+# ESSAI SEULEMENT, jamais sur un site. La commande passe par le central en image d'essai
+# (controller_banc, port 8080). En service, le central décide et Home Assistant affiche.
+#
+# Tant que « Essai PWM de G1 » est allumé, la consigne est renvoyée toutes les minutes avec un
+# bail de 2 minutes. Interrupteur éteint : vitesse max tout de suite. Home Assistant ou le
+# central arrêtés : vitesse max au plus tard 2 minutes après.
+#
+# Profil PWM1 de l'APM20 : 5 % ou moins vitesse max, 84 % vitesse min, au-delà de 93 % arrêt.
+# Le curseur est gradué en vitesse : 0 arrêt, 5 vitesse min, 100 vitesse max.
+#
+# Installation : input_boolean se complète s'il existe déjà dans configuration.yaml.
+
+input_boolean:
+  g1_essai_pwm:
+    name: Essai PWM de G1
+    icon: mdi:pump
+    initial: false        # un redémarrage de Home Assistant arrête l'essai
+
+input_number:
+  g1_vitesse:
+    name: Vitesse de G1 (essai)
+    icon: mdi:speedometer
+    min: 0
+    max: 100
+    step: 5
+    unit_of_measurement: "%"
+    mode: slider
+
+rest_command:
+  g1_pwm:
+    url: "http://controleur-05e9.local:8080/pwm?pct={{ pct }}&bail={{ bail }}"
+    method: post
+    timeout: 10
+
+automation pompe_g1:
+  - id: g1_essai_pwm_consigne
+    alias: G1 essai, envoyer la vitesse
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.g1_essai_pwm
+        to: "on"
+      - trigger: state
+        entity_id: input_number.g1_vitesse
+      - trigger: time_pattern
+        minutes: "/1"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.g1_essai_pwm
+        state: "on"
+    actions:
+      - action: rest_command.g1_pwm
+        data:
+          pct: >-
+            {% set v = states('input_number.g1_vitesse') | float(100) %}
+            {{ 97 if v < 5 else (84 - (v - 5) * 79 / 95) | round(0) | int }}
+          bail: 120
+
+  - id: g1_essai_pwm_fin
+    alias: G1 essai, retour à la vitesse max
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.g1_essai_pwm
+        to: "off"
+    actions:
+      - action: rest_command.g1_pwm
+        data:
+          pct: 0
+          bail: 10
