@@ -43,6 +43,15 @@ modbus:
         device_class: connectivity
         scan_interval: 2
 
+      # --- 35 : le compteur d'énergie @1 répond-il sur le bus ? ---
+      - name: Compteur @1 visible
+        unique_id: controleur_meter1_visible
+        slave: 1
+        address: 35
+        input_type: input
+        device_class: connectivity
+        scan_interval: 10
+
     sensors:
       # --- device.thermal (100-104), relayées aux adresses de la passerelle ---
       - name: PAC température départ
@@ -533,6 +542,114 @@ modbus:
         unit_of_measurement: "Hz"
         state_class: measurement
         scan_interval: 5
+
+      # --- 550-567 : compteur d'énergie @1, copie brute ---
+      # nan_value : les deux registres à 0x8000, compteur invisible.
+      - name: Compteur @1 débit
+        unique_id: controleur_meter1_flow
+        slave: 1
+        address: 562
+        input_type: input
+        data_type: uint32
+        scale: 0.0001
+        precision: 3
+        nan_value: 0x80008000
+        unit_of_measurement: "m³/h"
+        device_class: volume_flow_rate
+        state_class: measurement
+        scan_interval: 10
+
+      - name: Compteur @1 puissance
+        unique_id: controleur_meter1_power
+        slave: 1
+        address: 564
+        input_type: input
+        data_type: int32
+        scale: 0.01
+        precision: 2
+        nan_value: -2147450880
+        unit_of_measurement: "kW"
+        device_class: power
+        state_class: measurement
+        scan_interval: 10
+
+      - name: Compteur @1 température entrée
+        unique_id: controleur_meter1_supply
+        slave: 1
+        address: 554
+        input_type: input
+        data_type: int32
+        scale: 0.01
+        precision: 2
+        nan_value: -2147450880
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 10
+
+      - name: Compteur @1 température retour
+        unique_id: controleur_meter1_return
+        slave: 1
+        address: 556
+        input_type: input
+        data_type: int32
+        scale: 0.01
+        precision: 2
+        nan_value: -2147450880
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 10
+
+      - name: Compteur @1 écart
+        unique_id: controleur_meter1_delta
+        slave: 1
+        address: 558
+        input_type: input
+        data_type: int32
+        scale: 0.01
+        precision: 2
+        nan_value: -2147450880
+        unit_of_measurement: "K"
+        state_class: measurement
+        scan_interval: 10
+
+      - name: Compteur @1 énergie
+        unique_id: controleur_meter1_energy
+        slave: 1
+        address: 550
+        input_type: input
+        data_type: uint32
+        scale: 0.01
+        precision: 2
+        nan_value: 0x80008000
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Compteur @1 volume
+        unique_id: controleur_meter1_volume
+        slave: 1
+        address: 560
+        input_type: input
+        data_type: uint32
+        scale: 0.01
+        precision: 2
+        nan_value: 0x80008000
+        unit_of_measurement: "m³"
+        device_class: volume
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Compteur @1 code de défaut
+        unique_id: controleur_meter1_fault
+        slave: 1
+        address: 566
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 10
 
 # Alertes du nœud @20. Home Assistant prévient, il ne décide rien.
 # Identifiants d'entités : ceux que Home Assistant tire des noms ci-dessus. Les vérifier dans
