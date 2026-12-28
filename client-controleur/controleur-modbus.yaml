@@ -115,6 +115,21 @@ modbus:
         state_class: measurement
         scan_interval: 5
 
+      # --- site.thermal (500-549) : nos sondes, distinctes de celles de la PAC ---
+      - name: Température extérieure (sonde)
+        unique_id: controleur_site_thermal_outdoor_temp_c
+        slave: 1
+        address: 504
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 5
+
       # --- device.status (200-203) : 0 / 1, sauf SG-Ready 1-4 ---
       - name: PAC compresseur en marche
         unique_id: controleur_device_status_compressor_on
@@ -329,7 +344,7 @@ modbus:
         state_class: total_increasing
         scan_interval: 30
 
-      # --- 40-63 : copie de la table du nœud @20 (registre du nœud + 40, §7) ---
+      # --- 40-71 : copie de la table du nœud @20 (registre du nœud + 40, §7) ---
       # Dernière copie connue, gardée même nœud invisible. Lire avec « Nœud @20 visible ».
       - name: Nœud @20 temps de fonctionnement
         unique_id: controleur_node_uptime_s
@@ -469,6 +484,17 @@ modbus:
         nan_value: 0x8000
         unit_of_measurement: "%"
         scan_interval: 5
+
+      - name: Nœud @20 état de la sonde extérieure
+        unique_id: controleur_node_outdoor_probe_status
+        slave: 1
+        address: 65
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 10
+        # 0 ok, 1 absente ou fil coupé, 2 court-circuit, 3 référence hors limites,
+        # 4 convertisseur muet, 5 pas de mesure récente
 
 # Alertes du nœud @20. Home Assistant prévient, il ne décide rien.
 # Identifiants d'entités : ceux que Home Assistant tire des noms ci-dessus. Les vérifier dans
