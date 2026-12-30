@@ -944,6 +944,7 @@ template:
                 {{ ns.e }}
 
   # Sonde extérieure, même principe. Distincte de la sonde filaire du nœud (504) et de celle de la PAC (102).
+  # Deux services météo sont aussi proposés, par leur entité.
   - select:
       - name: Sonde extérieure
         unique_id: hems_sonde_exterieure_select
@@ -954,23 +955,56 @@ template:
              and is_state_attr(e, 'device_class', 'temperature') and not e.endswith('_de_l_appareil') %}
             {% set ns.l = ns.l + [device_attr(e, 'name_by_user') or device_attr(e, 'name')] %}
           {% endfor %}
-          {{ ns.l | unique | sort | list }}
+          {{ (ns.l | unique | sort | list) + ['Météo Open-Meteo', 'Météo Météo-France'] }}
         state: >-
           {% set e = states('input_text.sonde_exterieure_choisie') %}
-          {{ (device_attr(e, 'name_by_user') or device_attr(e, 'name')) if e.startswith('sensor.') else none }}
+          {{ {'weather.maison_st_ave': 'Météo Open-Meteo', 'sensor.saint_ave_temperature': 'Météo Météo-France'}.get(e)
+             or ((device_attr(e, 'name_by_user') or device_attr(e, 'name')) if e.startswith('sensor.') else none) }}
         select_option:
           - action: input_text.set_value
             target:
               entity_id: input_text.sonde_exterieure_choisie
             data:
               value: >-
-                {% set ns = namespace(e='') %}
+                {% set ns = namespace(e={'Météo Open-Meteo': 'weather.maison_st_ave',
+                                         'Météo Météo-France': 'sensor.saint_ave_temperature'}.get(option, '')) %}
                 {% for e in integration_entities('zha') if e.startswith('sensor.')
                    and is_state_attr(e, 'device_class', 'temperature') and not e.endswith('_de_l_appareil')
                    and (device_attr(e, 'name_by_user') or device_attr(e, 'name')) == option %}
                   {% set ns.e = e %}
                 {% endfor %}
                 {{ ns.e }}
+
+  # Secours météo : la source choisie, sinon Open-Meteo, sinon Météo-France. La première qui donne une température
+  # plausible est retenue et envoyée au central. Une entité weather porte sa température en attribut.
+  - sensor:
+      - name: Source de la température extérieure
+        unique_id: hems_source_temperature_exterieure
+        icon: mdi:source-branch
+        state: >-
+          {% set ns = namespace(e='') %}
+          {% for e in [states('input_text.sonde_exterieure_choisie'), 'weather.maison_st_ave',
+                       'sensor.saint_ave_temperature'] if not ns.e and '.' in e %}
+            {% set t = state_attr(e, 'temperature') if e.startswith('weather.') else states(e) %}
+            {% if is_number(t) and -50 <= t | float <= 60 %}{% set ns.e = e %}{% endif %}
+          {% endfor %}
+          {{ {'': 'Aucune', 'weather.maison_st_ave': 'Météo Open-Meteo',
+              'sensor.saint_ave_temperature': 'Météo Météo-France'}.get(ns.e)
+             or device_attr(ns.e, 'name_by_user') or device_attr(ns.e, 'name') or ns.e }}
+      - name: Température extérieure retenue
+        unique_id: hems_temperature_exterieure_retenue
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ states('sensor.source_de_la_temperature_exterieure') not in ['Aucune', 'unknown', 'unavailable'] }}"
+        state: >-
+          {% set ns = namespace(e='') %}
+          {% for e in [states('input_text.sonde_exterieure_choisie'), 'weather.maison_st_ave',
+                       'sensor.saint_ave_temperature'] if not ns.e and '.' in e %}
+            {% set t = state_attr(e, 'temperature') if e.startswith('weather.') else states(e) %}
+            {% if is_number(t) and -50 <= t | float <= 60 %}{% set ns.e = e %}{% endif %}
+          {% endfor %}
+          {{ (state_attr(ns.e, 'temperature') if ns.e.startswith('weather.') else states(ns.e)) if ns.e else none }}
 
   - select:
       - name: PAC langue écran
@@ -1165,7 +1199,7 @@ automation sonde_interieure:
             - "{{ (states(states('input_text.sonde_interieure_choisie')) | float * 10) | round(0) | int % 65536 }}"
             - 300
 
-# Température extérieure, même envoi en 508 et 509.
+# Température extérieure, même envoi en 508 et 509, secours météo compris.
 automation sonde_exterieure:
   - id: sonde_exterieure_premier_choix
     alias: Sonde extérieure, premier choix
@@ -1174,7 +1208,7 @@ automation sonde_exterieure:
         event: start
     conditions:
       - condition: template
-        value_template: "{{ not states('input_text.sonde_exterieure_choisie').startswith('sensor.') }}"
+        value_template: "{{ not states('input_text.sonde_exterieure_choisie').startswith(('sensor.', 'weather.')) }}"
     actions:
       - action: input_text.set_value
         target:
@@ -1186,14 +1220,12 @@ automation sonde_exterieure:
     alias: Sonde extérieure, envoyer au central
     triggers:
       - trigger: state
-        entity_id: input_text.sonde_exterieure_choisie
+        entity_id: sensor.temperature_exterieure_retenue
       - trigger: time_pattern
         minutes: "/1"
     conditions:
       - condition: template
-        value_template: >-
-          {{ is_number(states(states('input_text.sonde_exterieure_choisie')))
-             and -50 <= states(states('input_text.sonde_exterieure_choisie')) | float <= 60 }}
+        value_template: "{{ is_number(states('sensor.temperature_exterieure_retenue')) }}"
     actions:
       - action: modbus.write_register
         data:
@@ -1201,7 +1233,7 @@ automation sonde_exterieure:
           slave: 1
           address: 508
           value:
-            - "{{ (states(states('input_text.sonde_exterieure_choisie')) | float * 10) | round(0) | int % 65536 }}"
+            - "{{ (states('sensor.temperature_exterieure_retenue') | float * 10) | round(0) | int % 65536 }}"
             - 300
 
 # Banc : régler le circulateur G1 depuis Home Assistant, de l'arrêt à la vitesse max.
