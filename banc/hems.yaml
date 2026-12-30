@@ -594,6 +594,43 @@ modbus:
         state_class: measurement
         scan_interval: 5
 
+      - name: Température départ (sonde B12)
+        unique_id: controleur_site_thermal_supply_temp_c
+        slave: 1
+        address: 505
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 5
+
+      - name: Nœud @20 état de la sonde B12
+        unique_id: controleur_node_b12_probe_status
+        slave: 1
+        address: 77
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 10
+        # mêmes codes que « état de la sonde extérieure »
+
+      # Signal brut du capteur, en mV sur J5. La pression en bar en est tirée plus bas (template).
+      - name: Nœud @20 signal de pression
+        unique_id: controleur_node_pressure_signal_mv
+        slave: 1
+        address: 75
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        unit_of_measurement: "mV"
+        device_class: voltage
+        state_class: measurement
+        scan_interval: 5
+
       - name: Central temps de fonctionnement
         unique_id: controleur_uptime_s
         slave: 1
@@ -929,6 +966,19 @@ template:
         state_class: measurement
         availability: "{{ has_value('sensor.pac_consigne_loi_d_eau') and has_value('sensor.pac_r05_ecart_d_arret') }}"
         state: "{{ (states('sensor.pac_consigne_loi_d_eau') | float + states('sensor.pac_r05_ecart_d_arret') | float) | round(1) }}"
+
+  # Capteur 0 à 5 bar (Pierre, 2026-12-30), sortie 0,5 à 4,5 V. Hors de 0,4 à 4,6 V, capteur absent ou en
+  # défaut, donc indisponible, jamais 0 bar. Nœud invisible, le central garde l'ancienne valeur, donc idem.
+  - sensor:
+      - name: Pression de l'installation
+        unique_id: controleur_site_hydraulic_pressure_bar
+        unit_of_measurement: "bar"
+        device_class: pressure
+        state_class: measurement
+        availability: >-
+          {{ is_state('binary_sensor.noeud_20_visible', 'on')
+             and 400 <= states('sensor.noeud_20_signal_de_pression') | float(0) <= 4600 }}
+        state: "{{ [0, (states('sensor.noeud_20_signal_de_pression') | float(0) - 500) * 5 / 4000] | max | round(2) }}"
 
 # Alertes du nœud @20. Home Assistant prévient, il ne décide rien.
 # Identifiants d'entités : ceux que Home Assistant tire des noms ci-dessus. Les vérifier dans
