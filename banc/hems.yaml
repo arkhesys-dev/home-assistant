@@ -623,6 +623,20 @@ modbus:
         state_class: measurement
         scan_interval: 5
 
+      - name: Température extérieure (central)
+        unique_id: controleur_bridge_outdoor_temp_c
+        slave: 1
+        address: 508
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 5
+
       - name: Nœud @20 état de la sonde B12
         unique_id: controleur_node_b12_probe_status
         slave: 1
@@ -929,6 +943,35 @@ template:
                 {% endfor %}
                 {{ ns.e }}
 
+  # Sonde extérieure, même principe. Distincte de la sonde filaire du nœud (504) et de celle de la PAC (102).
+  - select:
+      - name: Sonde extérieure
+        unique_id: hems_sonde_exterieure_select
+        icon: mdi:sun-thermometer
+        options: >-
+          {% set _ = now() %}{% set ns = namespace(l=[]) %}
+          {% for e in integration_entities('zha') if e.startswith('sensor.')
+             and is_state_attr(e, 'device_class', 'temperature') and not e.endswith('_de_l_appareil') %}
+            {% set ns.l = ns.l + [device_attr(e, 'name_by_user') or device_attr(e, 'name')] %}
+          {% endfor %}
+          {{ ns.l | unique | sort | list }}
+        state: >-
+          {% set e = states('input_text.sonde_exterieure_choisie') %}
+          {{ (device_attr(e, 'name_by_user') or device_attr(e, 'name')) if e.startswith('sensor.') else none }}
+        select_option:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.sonde_exterieure_choisie
+            data:
+              value: >-
+                {% set ns = namespace(e='') %}
+                {% for e in integration_entities('zha') if e.startswith('sensor.')
+                   and is_state_attr(e, 'device_class', 'temperature') and not e.endswith('_de_l_appareil')
+                   and (device_attr(e, 'name_by_user') or device_attr(e, 'name')) == option %}
+                  {% set ns.e = e %}
+                {% endfor %}
+                {{ ns.e }}
+
   - select:
       - name: PAC langue écran
         unique_id: passerelle_pac_display_language_select
@@ -1077,6 +1120,10 @@ input_text:
     name: Sonde intérieure choisie (entité)
     icon: mdi:identifier
     max: 255
+  sonde_exterieure_choisie:
+    name: Sonde extérieure choisie (entité)
+    icon: mdi:identifier
+    max: 255
 
 # Température intérieure envoyée au central toutes les minutes, avec un bail de 5 minutes. Sonde indisponible,
 # Home Assistant arrêté ou réseau coupé : le central la dit inconnue au bout du bail et s'en passe.
@@ -1116,6 +1163,45 @@ automation sonde_interieure:
           address: 506
           value:
             - "{{ (states(states('input_text.sonde_interieure_choisie')) | float * 10) | round(0) | int % 65536 }}"
+            - 300
+
+# Température extérieure, même envoi en 508 et 509.
+automation sonde_exterieure:
+  - id: sonde_exterieure_premier_choix
+    alias: Sonde extérieure, premier choix
+    triggers:
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: template
+        value_template: "{{ not states('input_text.sonde_exterieure_choisie').startswith('sensor.') }}"
+    actions:
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.sonde_exterieure_choisie
+        data:
+          value: sensor.sonde_ext_1
+
+  - id: sonde_exterieure_envoi
+    alias: Sonde extérieure, envoyer au central
+    triggers:
+      - trigger: state
+        entity_id: input_text.sonde_exterieure_choisie
+      - trigger: time_pattern
+        minutes: "/1"
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ is_number(states(states('input_text.sonde_exterieure_choisie')))
+             and -50 <= states(states('input_text.sonde_exterieure_choisie')) | float <= 60 }}
+    actions:
+      - action: modbus.write_register
+        data:
+          hub: controleur
+          slave: 1
+          address: 508
+          value:
+            - "{{ (states(states('input_text.sonde_exterieure_choisie')) | float * 10) | round(0) | int % 65536 }}"
             - 300
 
 # Banc : régler le circulateur G1 depuis Home Assistant, de l'arrêt à la vitesse max.
