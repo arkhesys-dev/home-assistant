@@ -1199,7 +1199,8 @@ automation sonde_interieure:
             - "{{ (states(states('input_text.sonde_interieure_choisie')) | float * 10) | round(0) | int % 65536 }}"
             - 300
 
-# Température extérieure, même envoi en 508 et 509, secours météo compris.
+# Température extérieure, même envoi en 508 et 509, secours météo compris. Quand la valeur vient
+# d'un service météo, le temps qu'il fait et le vent suivent en 510 et 511, et l'écran montre une page météo.
 automation sonde_exterieure:
   - id: sonde_exterieure_premier_choix
     alias: Sonde extérieure, premier choix
@@ -1220,13 +1221,30 @@ automation sonde_exterieure:
     alias: Sonde extérieure, envoyer au central
     triggers:
       - trigger: state
-        entity_id: sensor.temperature_exterieure_retenue
+        entity_id:
+          - sensor.temperature_exterieure_retenue
+          - sensor.source_de_la_temperature_exterieure
       - trigger: time_pattern
         minutes: "/1"
     conditions:
       - condition: template
         value_template: "{{ is_number(states('sensor.temperature_exterieure_retenue')) }}"
     actions:
+      - variables:
+          meteo: >-
+            {{ {'Météo Open-Meteo': 'weather.maison_st_ave', 'Météo Météo-France': 'weather.saint_ave'}.get(
+               states('sensor.source_de_la_temperature_exterieure'), '') }}
+          # Codes du registre 510, table canonique §6. 0 sonde, 15 temps inconnu.
+          temps: >-
+            {% set nuit = is_state('sun.sun', 'below_horizon') %}
+            {{ 0 if not meteo else {'sunny': 2 if nuit else 1, 'clear-night': 2, 'partlycloudy': 4 if nuit else 3,
+               'cloudy': 5, 'fog': 6, 'rainy': 7, 'pouring': 8, 'snowy': 9, 'snowy-rainy': 10, 'hail': 11,
+               'lightning': 12, 'lightning-rainy': 13, 'windy': 14, 'windy-variant': 14}.get(states(meteo), 15) }}
+          # En dixièmes de km/h, 0x8000 inconnu.
+          vent: >-
+            {% set v = state_attr(meteo, 'wind_speed') if meteo else none %}
+            {% set k = {'km/h': 1, 'm/s': 3.6}.get(state_attr(meteo, 'wind_speed_unit') if meteo else none) %}
+            {{ [(v | float * k * 10) | round(0) | int, 3000] | min if is_number(v) and k else 32768 }}
       - action: modbus.write_register
         data:
           hub: controleur
@@ -1235,6 +1253,8 @@ automation sonde_exterieure:
           value:
             - "{{ (states('sensor.temperature_exterieure_retenue') | float * 10) | round(0) | int % 65536 }}"
             - 300
+            - "{{ temps }}"
+            - "{{ vent }}"
 
 # Banc : régler le circulateur G1 depuis Home Assistant, de l'arrêt à la vitesse max.
 #
