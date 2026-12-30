@@ -26,7 +26,7 @@ modbus:
 
     binary_sensors:
       # --- 20 : la passerelle répond-elle sur le lien isolé ? ---
-      - name: Contrôleur passerelle visible
+      - name: Central passerelle visible
         unique_id: controleur_gateway_visible
         slave: 1
         address: 20
@@ -217,7 +217,7 @@ modbus:
         scan_interval: 5
 
       # --- En-tête du contrôleur (0-10) : « la machine » y est la passerelle ---
-      - name: Contrôleur disponibilité PAC
+      - name: Central disponibilité PAC
         unique_id: controleur_device_status_availability
         slave: 1
         address: 2
@@ -226,7 +226,7 @@ modbus:
         scan_interval: 5
         # 0 inconnu (passerelle invisible), 1 ok, 2 liaison machine perdue (vue par la passerelle)
 
-      - name: Contrôleur âge des données passerelle
+      - name: Central âge des données passerelle
         unique_id: controleur_data_age_s
         slave: 1
         address: 3
@@ -237,7 +237,7 @@ modbus:
         state_class: measurement
         scan_interval: 5
 
-      - name: Contrôleur séquence
+      - name: Central séquence
         unique_id: controleur_sequence
         slave: 1
         address: 1
@@ -245,7 +245,7 @@ modbus:
         data_type: uint16
         scan_interval: 5
 
-      - name: Contrôleur temps de fonctionnement
+      - name: Central temps de fonctionnement
         unique_id: controleur_uptime_s
         slave: 1
         address: 4
@@ -256,7 +256,7 @@ modbus:
         state_class: total_increasing
         scan_interval: 30
 
-      - name: Contrôleur cause du démarrage
+      - name: Central cause du démarrage
         unique_id: controleur_reset_reason
         slave: 1
         address: 6
@@ -266,7 +266,7 @@ modbus:
         # 0 inconnue, 1 mise sous tension, 2 logiciel, 3 plantage, 4 chien de garde,
         # 5 chute de tension, 6 autre
 
-      - name: Contrôleur nombre de démarrages
+      - name: Central nombre de démarrages
         unique_id: controleur_boot_count
         slave: 1
         address: 7
@@ -275,7 +275,7 @@ modbus:
         state_class: total_increasing
         scan_interval: 60
 
-      - name: Contrôleur lectures passerelle ratées
+      - name: Central lectures passerelle ratées
         unique_id: controleur_gateway_failed_polls
         slave: 1
         address: 8
@@ -284,7 +284,7 @@ modbus:
         state_class: total_increasing
         scan_interval: 30
 
-      - name: Contrôleur reconnexions Wi-Fi
+      - name: Central reconnexions Wi-Fi
         unique_id: controleur_link_reconnects
         slave: 1
         address: 9
@@ -293,7 +293,7 @@ modbus:
         state_class: total_increasing
         scan_interval: 30
 
-      - name: Contrôleur niveau Wi-Fi
+      - name: Central niveau Wi-Fi
         unique_id: controleur_link_rssi_dbm
         slave: 1
         address: 10
@@ -374,7 +374,7 @@ modbus:
         data_type: uint16
         nan_value: 0x8000
         scan_interval: 60
-        # mêmes codes que « Contrôleur cause du démarrage »
+        # mêmes codes que « Central cause du démarrage »
 
       - name: Nœud @20 mises sous tension
         unique_id: controleur_node_resets_power_on

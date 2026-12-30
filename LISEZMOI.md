@@ -11,6 +11,7 @@ la table de registres dans `Regulation/00-Systeme/table-registres-canonique.md`.
 |---|---|
 | `client-controleur/` | client Modbus TCP de la table du central (§6 de la table canonique) |
 | `client-maker/` | clients du mode maker, passerelle lue directement, banc SHT20 |
+| `banc/hems.yaml` | configuration hems en service sur le banc, chargée comme paquet Home Assistant (`packages/hems.yaml`) |
 | `ux/` | maquette de l'interface du client |
 | `nomenclature-home-assistant.md` | matériel de la box, à reprendre pour le Raspberry Pi 4 (commande « Installation type ») |
 

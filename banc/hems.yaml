@@ -1,0 +1,1046 @@
+# hems dans Home Assistant : PAC, passerelle, central, nœud @20, circulateur G1, compteur de chaleur.
+# Chargé par configuration.yaml (homeassistant > packages > hems). Copie versionnée dans le dépôt
+# home-assistant, banc/hems.yaml. Ne pas changer les unique_id, ils portent l'historique.
+
+input_boolean:
+  g1_essai_pwm:
+    name: Essai PWM de G1
+    icon: mdi:pump
+    initial: false        # un redémarrage de Home Assistant arrête l'essai
+
+# Client de référence v0 — mode maker (architecture-systeme.md §2.6).
+#
+# Traduit la table de registres canonique (00-Systeme/table-registres-canonique.md)
+# en entités Home Assistant. C'est ICI que vit la traduction, jamais dans le firmware.
+#
+# Installation : copier le bloc « modbus: » dans configuration.yaml (ou dans un
+# package), remplacer host par le nom de la passerelle, puis redémarrer Home Assistant.
+# Le nom (passerelle-xxxx.local) s'affiche sur la page de confirmation du portail et
+# dans le moniteur série (« wifi_sta: adresse IP ..., nom ... »). Par le nom, un
+# changement d'adresse par la box est absorbé seul : rien à régler sur la box.
+# Firmware sans mDNS (avant T01d) : mettre l'adresse IP à la place.
+#
+# 0x8000 = grandeur absente ou périmée -> entité « indisponible », jamais 0.
+
+modbus:
+  - name: passerelle_pac
+    type: tcp
+    host: passerelle-45b1.local
+    port: 502
+    timeout: 3
+    sensors:
+      # --- device.thermal (100-199) ---
+      - name: PAC température extérieure
+        unique_id: passerelle_pac_device_thermal_outdoor_temp_c
+        slave: 1
+        address: 102
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 5
+
+      - name: PAC température retour
+        unique_id: passerelle_pac_device_thermal_return_temp_c
+        slave: 1
+        address: 101
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 5
+
+      - name: PAC température départ
+        unique_id: passerelle_pac_device_thermal_supply_temp_c
+        slave: 1
+        address: 100
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 5
+
+      - name: PAC température eau chaude sanitaire
+        unique_id: passerelle_pac_device_thermal_dhw_temp_c
+        slave: 1
+        address: 103
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 5
+        # 3276,7 = sonde absente ou en défaut sur la P20 (32767), tant que le driver n'a pas invalid_raw
+
+      - name: PAC débit
+        unique_id: passerelle_pac_device_thermal_flow_rate_l_min
+        slave: 1
+        address: 104
+        input_type: input
+        data_type: uint16
+        # La table donne des dixièmes de l/min, affichés en m³/h comme sur la PAC (× 0,06).
+        scale: 0.006
+        precision: 2
+        nan_value: 0x8000
+        unit_of_measurement: "m³/h"
+        device_class: volume_flow_rate
+        state_class: measurement
+        scan_interval: 5
+
+      # --- device.status (200-299) ---
+      - name: PAC mode SG Ready
+        unique_id: passerelle_pac_device_status_sg_ready_mode
+        slave: 1
+        address: 203
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 5
+
+      # --- device.demand (300-399) ---
+      - name: PAC consigne chauffage
+        unique_id: passerelle_pac_device_demand_heating_setpoint_c
+        slave: 1
+        address: 300
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        scan_interval: 5
+
+      - name: PAC consigne eau chaude sanitaire
+        unique_id: passerelle_pac_device_demand_dhw_setpoint_c
+        slave: 1
+        address: 301
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        scan_interval: 5
+
+      # --- device.telemetry (400-499) ---
+      - name: PAC puissance électrique
+        unique_id: passerelle_pac_device_telemetry_electrical_power_w
+        slave: 1
+        address: 400
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        scan_interval: 5
+
+      # --- En-tête (0-99) : santé du lien machine ---
+      - name: Passerelle disponibilité PAC
+        unique_id: passerelle_pac_device_status_availability
+        slave: 1
+        address: 2
+        input_type: input
+        data_type: uint16
+        scan_interval: 5
+        # 0 inconnu, 1 ok, 2 liaison machine perdue
+
+      - name: Passerelle âge des données
+        unique_id: passerelle_pac_data_age_s
+        slave: 1
+        address: 3
+        input_type: input
+        data_type: uint16
+        unit_of_measurement: "s"
+        device_class: duration
+        state_class: measurement
+        scan_interval: 5
+
+      - name: Passerelle séquence
+        unique_id: passerelle_pac_sequence
+        slave: 1
+        address: 1
+        input_type: input
+        data_type: uint16
+        scan_interval: 5
+
+      # --- Diagnostic passerelle (4-10), table v1 : dater et attribuer une coupure ---
+      - name: Passerelle temps de fonctionnement
+        unique_id: passerelle_pac_uptime_s
+        slave: 1
+        address: 4
+        input_type: input
+        data_type: uint32          # mot fort en 4
+        unit_of_measurement: "s"
+        device_class: duration
+        state_class: total_increasing
+        scan_interval: 30
+
+      - name: Passerelle cause du démarrage
+        unique_id: passerelle_pac_reset_reason
+        slave: 1
+        address: 6
+        input_type: input
+        data_type: uint16
+        scan_interval: 60
+        # 0 inconnue, 1 mise sous tension, 2 logiciel, 3 plantage, 4 chien de garde,
+        # 5 chute de tension, 6 autre
+
+      - name: Passerelle nombre de démarrages
+        unique_id: passerelle_pac_boot_count
+        slave: 1
+        address: 7
+        input_type: input
+        data_type: uint16
+        state_class: total_increasing
+        scan_interval: 60
+
+      - name: Passerelle cycles machine ratés
+        unique_id: passerelle_pac_machine_failed_cycles
+        slave: 1
+        address: 8
+        input_type: input
+        data_type: uint16
+        state_class: total_increasing
+        scan_interval: 30
+
+      - name: Passerelle reconnexions lien
+        unique_id: passerelle_pac_link_reconnects
+        slave: 1
+        address: 9
+        input_type: input
+        data_type: uint16
+        state_class: total_increasing
+        scan_interval: 30
+
+      - name: Passerelle niveau Wi-Fi
+        unique_id: passerelle_pac_link_rssi_dbm
+        slave: 1
+        address: 10
+        input_type: input
+        data_type: int16
+        nan_value: 0x8000
+        unit_of_measurement: "dBm"
+        device_class: signal_strength
+        state_class: measurement
+        scan_interval: 30
+
+      # --- Écriture à bail, essai T02c (D-2026-085), registres 14-20 et bloc holding 500-501 ---
+      # Présents seulement si le firmware est compilé avec GATEWAY_PAC_WRITE. Sans lui, 14-20 valent
+      # « aucune » (65535 ou 0x8000) et 500-501 répondent par une exception.
+      - name: Passerelle bail état
+        unique_id: passerelle_pac_lease_state
+        slave: 1
+        address: 20
+        input_type: input
+        data_type: uint16
+        scan_interval: 5
+        # 0 aucun, 1 en cours, 2 échu et repli appliqué, 3 repli en échec
+
+      - name: Passerelle bail restant
+        unique_id: passerelle_pac_lease_remaining_min
+        slave: 1
+        address: 17
+        input_type: input
+        data_type: uint16
+        nan_value: 65535
+        unit_of_measurement: "min"
+        scan_interval: 5
+
+      - name: Passerelle dernière valeur écrite
+        unique_id: passerelle_pac_lease_last_written
+        slave: 1
+        address: 18
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 5
+
+      - name: Passerelle écritures faites
+        unique_id: passerelle_pac_lease_writes_done
+        slave: 1
+        address: 14
+        input_type: input
+        data_type: uint16
+        state_class: total_increasing
+        scan_interval: 5
+
+      - name: Passerelle écritures refusées
+        unique_id: passerelle_pac_lease_writes_refused
+        slave: 1
+        address: 15
+        input_type: input
+        data_type: uint16
+        state_class: total_increasing
+        scan_interval: 5
+
+      - name: Passerelle relectures en désaccord
+        unique_id: passerelle_pac_lease_reread_failures
+        slave: 1
+        address: 16
+        input_type: input
+        data_type: uint16
+        state_class: total_increasing
+        scan_interval: 5
+
+      - name: Passerelle bail valeur demandée
+        unique_id: passerelle_pac_lease_value
+        slave: 1
+        address: 500
+        input_type: holding
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 5
+
+      - name: Passerelle bail durée demandée
+        unique_id: passerelle_pac_lease_minutes
+        slave: 1
+        address: 501
+        input_type: holding
+        data_type: uint16
+        unit_of_measurement: "min"
+        scan_interval: 5
+
+      # --- PAC en veille par SG Modbus (8801), essai T02f, bloc 506-507, trace 526-527 ---
+      - name: PAC veille demandée
+        unique_id: passerelle_pac_sg_modbus_value
+        slave: 1
+        address: 506
+        input_type: holding
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 5
+
+      - name: PAC veille bail restant
+        unique_id: passerelle_pac_sg_modbus_remaining_min
+        slave: 1
+        address: 526
+        input_type: holding
+        data_type: uint16
+        nan_value: 65535
+        unit_of_measurement: "min"
+        scan_interval: 5
+
+      - name: PAC veille bail état
+        unique_id: passerelle_pac_sg_modbus_state
+        slave: 1
+        address: 527
+        input_type: holding
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 5
+        # 0 aucun, 1 en cours, 2 échu et 0 confirmé, 3 retour à 0 non confirmé, repris chaque minute
+
+# Écrire depuis Home Assistant (essai T02c) : Outils de développement › Actions, action
+# « modbus.write_register », hub passerelle_pac, slave 1, address 500, value 0 (anglais) ou 7
+# (français) pour la langue de l'écran de la P20 ; address 501, value 5 à 120 pour la durée du
+# bail en minutes. Une valeur hors liste répond par l'exception 03, une écriture moins d'une
+# minute après la précédente par l'exception 06. Le bloc est déclaré par le driver phnix_p20.json.
+# Exemple de script, à coller dans scripts.yaml :
+#
+# p20_ecran_anglais_5_min:
+#   alias: P20 écran en anglais, bail 5 min
+#   sequence:
+#     - action: modbus.write_register
+#       data: {hub: passerelle_pac, slave: 1, address: 501, value: 5}
+#     - action: modbus.write_register
+#       data: {hub: passerelle_pac, slave: 1, address: 500, value: 0}
+
+  # --- Exploration de la P20 par le passe-plat, lecture seule (port 5020, unit id 2) ---
+  # Provisoire et propre à la P20 : registres de la machine lus en direct, en attendant que ces
+  # grandeurs entrent dans la table canonique. Demande un firmware avec le passe-plat, et
+  # l'écriture à bail pour le choix de la langue.
+  - name: passerelle_pac_exploration
+    type: tcp
+    host: passerelle-45b1.local
+    port: 5020
+    timeout: 5
+    sensors:
+      - name: PAC puissance de chauffe
+        unique_id: passerelle_pac_exploration_capacity_kw
+        slave: 2
+        address: 2059
+        input_type: holding
+        data_type: uint16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: "kW"
+        device_class: power
+        state_class: measurement
+        scan_interval: 10
+
+      - name: PAC COP
+        unique_id: passerelle_pac_exploration_cop
+        slave: 2
+        address: 2060
+        input_type: holding
+        data_type: uint16
+        scale: 0.01
+        precision: 2
+        state_class: measurement
+        scan_interval: 10
+
+      # Consigne de départ que la PAC suit vraiment, corrigée par sa loi d'eau.
+      - name: PAC consigne loi d'eau
+        unique_id: passerelle_pac_exploration_compensated_setpoint_c
+        slave: 2
+        address: 2164
+        input_type: holding
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 10
+
+      # Langue de l'écran relue dans la PAC, 0 anglais, 7 français.
+      - name: PAC registre langue ecran
+        unique_id: passerelle_pac_exploration_display_language
+        slave: 2
+        address: 1025
+        input_type: holding
+        data_type: uint16
+        scan_interval: 10
+
+      # Écarts de démarrage et d'arrêt autour de la consigne, en lecture seule.
+      - name: PAC R04 écart de démarrage
+        unique_id: passerelle_pac_exploration_r04
+        slave: 2
+        address: 1160
+        input_type: holding
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: "°C"
+        state_class: measurement
+        scan_interval: 30
+
+      - name: PAC R05 écart d'arrêt
+        unique_id: passerelle_pac_exploration_r05
+        slave: 2
+        address: 1161
+        input_type: holding
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        unit_of_measurement: "°C"
+        state_class: measurement
+        scan_interval: 30
+
+  # Central ARK-CEN et nœud @20. Client de référence : client-controleur/controleur-modbus.yaml.
+  # Sans les grandeurs de la PAC, déjà lues sur la passerelle ci-dessus.
+  - name: controleur
+    type: tcp
+    host: controleur-05e9.local
+    port: 502
+    timeout: 3
+
+    binary_sensors:
+      - name: Nœud @20 visible
+        unique_id: controleur_node_visible
+        slave: 1
+        address: 32
+        input_type: input
+        device_class: connectivity
+        scan_interval: 2
+
+      # --- 35 : le compteur d'énergie @1 répond-il sur le bus ? ---
+      - name: Compteur @1 visible
+        unique_id: controleur_meter1_visible
+        slave: 1
+        address: 35
+        input_type: input
+        device_class: connectivity
+        scan_interval: 10
+
+    sensors:
+      # --- 550-567 : compteur d'énergie @1, copie brute ---
+      # nan_value : les deux registres à 0x8000, compteur invisible.
+      - name: Compteur @1 débit
+        unique_id: controleur_meter1_flow
+        slave: 1
+        address: 562
+        input_type: input
+        data_type: uint32
+        scale: 0.0001
+        precision: 3
+        nan_value: 0x80008000
+        unit_of_measurement: "m³/h"
+        device_class: volume_flow_rate
+        state_class: measurement
+        scan_interval: 10
+
+      - name: Compteur @1 puissance
+        unique_id: controleur_meter1_power
+        slave: 1
+        address: 564
+        input_type: input
+        data_type: int32
+        scale: 0.01
+        precision: 2
+        nan_value: -2147450880
+        unit_of_measurement: "kW"
+        device_class: power
+        state_class: measurement
+        scan_interval: 10
+
+      - name: Compteur @1 température entrée
+        unique_id: controleur_meter1_supply
+        slave: 1
+        address: 554
+        input_type: input
+        data_type: int32
+        scale: 0.01
+        precision: 2
+        nan_value: -2147450880
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 10
+
+      - name: Compteur @1 température retour
+        unique_id: controleur_meter1_return
+        slave: 1
+        address: 556
+        input_type: input
+        data_type: int32
+        scale: 0.01
+        precision: 2
+        nan_value: -2147450880
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 10
+
+      - name: Compteur @1 écart
+        unique_id: controleur_meter1_delta
+        slave: 1
+        address: 558
+        input_type: input
+        data_type: int32
+        scale: 0.01
+        precision: 2
+        nan_value: -2147450880
+        unit_of_measurement: "K"
+        state_class: measurement
+        scan_interval: 10
+
+      - name: Compteur @1 énergie
+        unique_id: controleur_meter1_energy
+        slave: 1
+        address: 550
+        input_type: input
+        data_type: uint32
+        scale: 0.01
+        precision: 2
+        nan_value: 0x80008000
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Compteur @1 volume
+        unique_id: controleur_meter1_volume
+        slave: 1
+        address: 560
+        input_type: input
+        data_type: uint32
+        scale: 0.01
+        precision: 2
+        nan_value: 0x80008000
+        unit_of_measurement: "m³"
+        device_class: volume
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Compteur @1 code de défaut
+        unique_id: controleur_meter1_fault
+        slave: 1
+        address: 566
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 10
+
+      - name: Température extérieure (sonde)
+        unique_id: controleur_site_thermal_outdoor_temp_c
+        slave: 1
+        address: 504
+        input_type: input
+        data_type: int16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        scan_interval: 5
+
+      - name: Central temps de fonctionnement
+        unique_id: controleur_uptime_s
+        slave: 1
+        address: 4
+        input_type: input
+        data_type: uint32          # mot fort en 4
+        unit_of_measurement: "s"
+        device_class: duration
+        state_class: total_increasing
+        scan_interval: 30
+
+      - name: Central cause du démarrage
+        unique_id: controleur_reset_reason
+        slave: 1
+        address: 6
+        input_type: input
+        data_type: uint16
+        scan_interval: 60
+        # 0 inconnue, 1 mise sous tension, 2 logiciel, 3 plantage, 4 chien de garde,
+        # 5 chute de tension, 6 autre
+
+      - name: Central nombre de démarrages
+        unique_id: controleur_boot_count
+        slave: 1
+        address: 7
+        input_type: input
+        data_type: uint16
+        state_class: total_increasing
+        scan_interval: 60
+
+      - name: Central reconnexions Wi-Fi
+        unique_id: controleur_link_reconnects
+        slave: 1
+        address: 9
+        input_type: input
+        data_type: uint16
+        state_class: total_increasing
+        scan_interval: 30
+
+      - name: Central niveau Wi-Fi
+        unique_id: controleur_link_rssi_dbm
+        slave: 1
+        address: 10
+        input_type: input
+        data_type: int16
+        nan_value: 0x8000
+        unit_of_measurement: "dBm"
+        device_class: signal_strength
+        state_class: measurement
+        scan_interval: 30
+
+      - name: Nœud @20 temps de fonctionnement
+        unique_id: controleur_node_uptime_s
+        slave: 1
+        address: 44
+        input_type: input
+        data_type: uint32          # mot fort en 44
+        unit_of_measurement: "s"
+        device_class: duration
+        state_class: total_increasing
+        scan_interval: 30
+
+      - name: Nœud @20 cause du démarrage
+        unique_id: controleur_node_reset_reason
+        slave: 1
+        address: 46
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 60
+        # mêmes codes que « Central cause du démarrage »
+
+      - name: Nœud @20 mises sous tension
+        unique_id: controleur_node_resets_power_on
+        slave: 1
+        address: 51
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Nœud @20 chutes de tension
+        unique_id: controleur_node_resets_brownout
+        slave: 1
+        address: 52
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Nœud @20 redémarrages logiciels
+        unique_id: controleur_node_resets_software
+        slave: 1
+        address: 53
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Nœud @20 plantages
+        unique_id: controleur_node_resets_panic
+        slave: 1
+        address: 54
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Nœud @20 chien de garde des tâches
+        unique_id: controleur_node_resets_task_watchdog
+        slave: 1
+        address: 55
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Nœud @20 chien de garde des interruptions
+        unique_id: controleur_node_resets_interrupt_watchdog
+        slave: 1
+        address: 56
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Nœud @20 autre chien de garde
+        unique_id: controleur_node_resets_other_watchdog
+        slave: 1
+        address: 57
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Nœud @20 autres remises à zéro
+        unique_id: controleur_node_resets_other
+        slave: 1
+        address: 58
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        state_class: total_increasing
+        scan_interval: 10
+
+      - name: Nœud @20 ligne d'activation EN
+        unique_id: controleur_node_enable_line
+        slave: 1
+        address: 60
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        # 0 = sans module, ou module déclenché
+        scan_interval: 5
+
+      - name: Nœud @20 K1 commandé
+        unique_id: controleur_node_k1_commanded
+        slave: 1
+        address: 61
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 5
+
+      - name: Nœud @20 relais de G1 commandé
+        unique_id: controleur_node_g1_relay_commanded
+        slave: 1
+        address: 62
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 5
+
+      - name: Nœud @20 PWM commandé
+        unique_id: controleur_node_pwm_commanded_percent
+        slave: 1
+        address: 63
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        unit_of_measurement: "%"
+        scan_interval: 5
+
+      - name: Nœud @20 état de la sonde extérieure
+        unique_id: controleur_node_outdoor_probe_status
+        slave: 1
+        address: 65
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 10
+        # 0 ok, 1 absente ou fil coupé, 2 court-circuit, 3 référence hors limites,
+        # 4 convertisseur muet, 5 pas de mesure récente
+
+      - name: Nœud @20 reste du bail PWM
+        unique_id: controleur_node_pwm_lease_s
+        slave: 1
+        address: 72
+        input_type: input
+        data_type: uint16
+        nan_value: 0x8000
+        unit_of_measurement: "s"
+        scan_interval: 5
+
+      # Fil jaune de G1, brut : part du temps à l'état haut sur la broche, puis fréquence.
+      # Le sens reste à constater sur la pompe (75 Hz attendus, 0 Hz = pas de signal).
+      - name: G1 retour part haute
+        unique_id: controleur_node_g1_return_high
+        slave: 1
+        address: 73
+        input_type: input
+        data_type: uint16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "%"
+        state_class: measurement
+        scan_interval: 5
+
+      - name: G1 retour fréquence
+        unique_id: controleur_node_g1_return_freq
+        slave: 1
+        address: 74
+        input_type: input
+        data_type: uint16
+        scale: 0.1
+        precision: 1
+        nan_value: 0x8000
+        unit_of_measurement: "Hz"
+        state_class: measurement
+        scan_interval: 5
+
+# Essai d'écriture à bail (T02c) : langue de l'écran de la PAC. La langue et la durée
+# du bail (5 min) partent ensemble dans la table de la passerelle (registres 500 et
+# 501). Sans nouveau choix, la passerelle remet seule la langue d'avant au bout de
+# 5 min. Un changement par minute au plus, sinon la passerelle refuse.
+template:
+  # Banc : tourne l'écran du central d'un quart de tour, sens horaire, et l'allume 3 minutes.
+  # L'orientation reste enregistrée dans le central. Image d'essai (controller_banc) seulement.
+  - button:
+      - name: Tourner l'écran du central
+        unique_id: central_ecran_tourner
+        icon: mdi:screen-rotation
+        press:
+          - action: rest_command.central_ecran_tourner
+
+  - select:
+      - name: PAC langue écran
+        unique_id: passerelle_pac_display_language_select
+        icon: mdi:translate
+        options: "{{ ['Français', 'Anglais'] }}"
+        availability: "{{ states('sensor.pac_registre_langue_ecran') | int(-1) in [0, 7] }}"
+        state: "{{ 'Anglais' if states('sensor.pac_registre_langue_ecran') | int(-1) == 0 else 'Français' }}"
+        select_option:
+          - action: modbus.write_register
+            data:
+              hub: passerelle_pac
+              slave: 1
+              address: 500
+              value:
+                - "{{ 0 if option == 'Anglais' else 7 }}"
+                - 5
+
+  # PAC en veille (SG mode 1), essai T02f. Bail de 30 min : sans nouvelle marche, la passerelle remet
+  # seule 0. Rappeler switch.turn_on avant l'échéance prolonge la veille. Le mode vraiment actif
+  # se lit sur « PAC mode SG Ready » (1 en veille, 5 normal). Aucune automatisation ici.
+  - switch:
+      - name: PAC en veille (SG mode 1)
+        unique_id: passerelle_pac_sg_modbus_switch
+        icon: mdi:power-sleep
+        availability: "{{ has_value('sensor.pac_veille_bail_etat') }}"
+        state: "{{ states('sensor.pac_veille_demandee') | int(0) == 1 and states('sensor.pac_veille_bail_etat') | int(0) in [1, 3] }}"
+        turn_on:
+          - action: modbus.write_register
+            data: {hub: passerelle_pac, slave: 1, address: 506, value: [1, 30]}
+        turn_off:
+          - action: modbus.write_register
+            data: {hub: passerelle_pac, slave: 1, address: 506, value: [0, 5]}
+  - number:
+      - name: PAC réglage R04 démarrage
+        unique_id: passerelle_pac_r04_number
+        icon: mdi:thermometer-lines
+        unit_of_measurement: "°C"
+        min: 2
+        max: 10
+        step: 0.5
+        availability: "{{ has_value('sensor.pac_r04_ecart_de_demarrage') }}"
+        state: "{{ states('sensor.pac_r04_ecart_de_demarrage') | float }}"
+        set_value:
+          - action: modbus.write_register
+            data:
+              hub: passerelle_pac
+              slave: 1
+              address: 502
+              value: "{{ (value * 10) | round(0) | int }}"
+      - name: PAC réglage R05 arrêt
+        unique_id: passerelle_pac_r05_number
+        icon: mdi:thermometer-lines
+        unit_of_measurement: "°C"
+        min: 1
+        max: 8
+        step: 0.5
+        availability: "{{ has_value('sensor.pac_r05_ecart_d_arret') }}"
+        state: "{{ states('sensor.pac_r05_ecart_d_arret') | float }}"
+        set_value:
+          - action: modbus.write_register
+            data:
+              hub: passerelle_pac
+              slave: 1
+              address: 504
+              value: "{{ (value * 10) | round(0) | int }}"
+  # Seuils calculés, consigne de la loi d'eau moins R04 et plus R05.
+  - sensor:
+      - name: PAC seuil de démarrage
+        unique_id: passerelle_pac_start_threshold_c
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ has_value('sensor.pac_consigne_loi_d_eau') and has_value('sensor.pac_r04_ecart_de_demarrage') }}"
+        state: "{{ (states('sensor.pac_consigne_loi_d_eau') | float - states('sensor.pac_r04_ecart_de_demarrage') | float) | round(1) }}"
+
+      - name: PAC seuil d'arrêt
+        unique_id: passerelle_pac_stop_threshold_c
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        availability: "{{ has_value('sensor.pac_consigne_loi_d_eau') and has_value('sensor.pac_r05_ecart_d_arret') }}"
+        state: "{{ (states('sensor.pac_consigne_loi_d_eau') | float + states('sensor.pac_r05_ecart_d_arret') | float) | round(1) }}"
+
+# Alertes du nœud @20. Home Assistant prévient, il ne décide rien.
+# Identifiants d'entités : ceux que Home Assistant tire des noms ci-dessus. Les vérifier dans
+# Outils de développement › États, un ancien nom peut avoir laissé un suffixe _2.
+# Pour le téléphone, ajouter sous « actions » : - action: notify.mobile_app_<téléphone>
+automation noeud_20:
+  - id: noeud_20_invisible
+    alias: Nœud @20 invisible
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.noeud_20_visible
+        to: "off"
+        for: "00:01:00"
+    actions:
+      - action: persistent_notification.create
+        data:
+          notification_id: noeud_20_invisible
+          title: Nœud @20 invisible
+          message: >-
+            Le central ne lit plus le nœud @20 depuis plus d'une minute. Vérifier son
+            alimentation et le bus. Sans nœud, la chaudière reste sur son thermostat.
+
+  - id: noeud_20_remise_a_zero
+    alias: Nœud @20 remise à zéro anormale
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id:
+          - sensor.noeud_20_chutes_de_tension
+          - sensor.noeud_20_plantages
+          - sensor.noeud_20_chien_de_garde_des_taches
+          - sensor.noeud_20_chien_de_garde_des_interruptions
+          - sensor.noeud_20_autre_chien_de_garde
+    conditions:
+      # Une hausse seulement : ni le premier relevé, ni un retour d'« indisponible ».
+      - condition: template
+        value_template: >-
+          {{ trigger.from_state is not none and trigger.to_state is not none
+             and is_number(trigger.from_state.state) and is_number(trigger.to_state.state)
+             and trigger.to_state.state | int > trigger.from_state.state | int }}
+    actions:
+      - action: persistent_notification.create
+        data:
+          title: Nœud @20 remis à zéro
+          message: >-
+            {{ trigger.to_state.name }}, compteur passé de {{ trigger.from_state.state }}
+            à {{ trigger.to_state.state }}.
+
+# Banc : régler le circulateur G1 depuis Home Assistant, de l'arrêt à la vitesse max.
+#
+# ESSAI SEULEMENT, jamais sur un site. La commande passe par le central en image d'essai
+# (controller_banc, port 8080). En service, le central décide et Home Assistant affiche.
+#
+# Tant que « Essai PWM de G1 » est allumé, la consigne est renvoyée toutes les minutes avec un
+# bail de 2 minutes. Interrupteur éteint : vitesse max tout de suite. Home Assistant ou le
+# central arrêtés : vitesse max au plus tard 2 minutes après.
+#
+# Profil PWM1 de l'APM20 : 5 % ou moins vitesse max, 84 % vitesse min, au-delà de 93 % arrêt.
+# Le curseur est gradué en vitesse : 0 arrêt, 5 vitesse min, 100 vitesse max.
+input_number:
+  g1_vitesse:
+    name: Vitesse de G1 (essai)
+    icon: mdi:speedometer
+    min: 0
+    max: 100
+    step: 5
+    unit_of_measurement: "%"
+    mode: slider
+
+rest_command:
+  g1_pwm:
+    url: "http://controleur-05e9.local:8080/pwm?pct={{ pct }}&bail={{ bail }}"
+    method: post
+    timeout: 10
+
+  central_ecran_tourner:
+    url: "http://controleur-05e9.local:8080/ecran?tour=90"
+    method: post
+    timeout: 10
+
+automation pompe_g1:
+  - id: g1_essai_pwm_consigne
+    alias: G1 essai, envoyer la vitesse
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.g1_essai_pwm
+        to: "on"
+      - trigger: state
+        entity_id: input_number.g1_vitesse
+      - trigger: time_pattern
+        minutes: "/1"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.g1_essai_pwm
+        state: "on"
+    actions:
+      - action: rest_command.g1_pwm
+        data:
+          pct: >-
+            {% set v = states('input_number.g1_vitesse') | float(100) %}
+            {{ 97 if v < 5 else (84 - (v - 5) * 79 / 95) | round(0) | int }}
+          bail: 120
+
+  - id: g1_essai_pwm_fin
+    alias: G1 essai, retour à la vitesse max
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.g1_essai_pwm
+        to: "off"
+    actions:
+      - action: rest_command.g1_pwm
+        data:
+          pct: 0
+          bail: 10
