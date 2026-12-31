@@ -353,6 +353,25 @@ modbus:
 #     - action: modbus.write_register
 #       data: {hub: passerelle_pac, slave: 1, address: 500, value: 0}
 
+      # Changements encore permis par la passerelle, dix par 24 h et par réglage. À 0, elle refuse l'écriture.
+      - name: PAC R04 changements restants
+        unique_id: passerelle_pac_r04_writes_left
+        slave: 1
+        address: 503
+        input_type: holding
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 10
+
+      - name: PAC R05 changements restants
+        unique_id: passerelle_pac_r05_writes_left
+        slave: 1
+        address: 505
+        input_type: holding
+        data_type: uint16
+        nan_value: 0x8000
+        scan_interval: 10
+
   # --- Exploration de la P20 par le passe-plat, lecture seule (port 5020, unit id 2) ---
   # Provisoire et propre à la P20 : registres de la machine lus en direct, en attendant que ces
   # grandeurs entrent dans la table canonique. Demande un firmware avec le passe-plat, et
