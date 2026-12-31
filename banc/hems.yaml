@@ -7,6 +7,14 @@ input_boolean:
     name: Essai PWM de G1
     icon: mdi:pump
     initial: false        # un redémarrage de Home Assistant arrête l'essai
+  noeud_essai_k1:
+    name: Essai K1, contact sec de la chaudière
+    icon: mdi:electric-switch
+    initial: false
+  noeud_essai_relais_g1:
+    name: Essai relais de G1
+    icon: mdi:electric-switch
+    initial: false
 
 # Client de référence v0 — mode maker (architecture-systeme.md §2.6).
 #
@@ -1307,6 +1315,11 @@ rest_command:
     method: post
     timeout: 10
 
+  noeud_sortie:
+    url: "http://controleur-05e9.local:8080/sortie?nom={{ nom }}&etat={{ etat }}&bail={{ bail }}"
+    method: post
+    timeout: 10
+
 automation pompe_g1:
   - id: g1_essai_pwm_consigne
     alias: G1 essai, envoyer la vitesse
@@ -1341,4 +1354,70 @@ automation pompe_g1:
       - action: rest_command.g1_pwm
         data:
           pct: 0
+          bail: 10
+
+# Banc : coller K1 (contact sec de la chaudière) et le relais de G1 depuis Home Assistant, chacun
+# de son côté, sans lien entre eux ni avec le PWM.
+#
+# ESSAI SEULEMENT, jamais sur un site. K1 n'a pas encore son plafond d'inhibition (D-2026-033) :
+# tant que l'interrupteur est allumé, la chaudière ne chauffe pas. Même chemin que le PWM, central
+# en image d'essai (controller_banc, port 8080), bouchon posé sur J8.
+#
+# Interrupteur allumé : sortie collée, consigne renvoyée toutes les minutes avec un bail de
+# 2 minutes. Éteint : relâchée tout de suite. Home Assistant ou le central arrêtés : relâchée au
+# plus tard 2 minutes après. L'état est celui que le nœud dit commander, « Nœud @20 K1 commandé »
+# et « Nœud @20 relais de G1 commandé » (1 collé, 0 relâché).
+automation sorties_noeud:
+  - id: noeud_essai_sorties_consigne
+    alias: Nœud essai, coller K1 ou le relais de G1
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id:
+          - input_boolean.noeud_essai_k1
+          - input_boolean.noeud_essai_relais_g1
+        to: "on"
+      - trigger: time_pattern
+        minutes: "/1"
+    actions:
+      - if:
+          - condition: state
+            entity_id: input_boolean.noeud_essai_k1
+            state: "on"
+        then:
+          - action: rest_command.noeud_sortie
+            data:
+              nom: k1
+              etat: 1
+              bail: 120
+      - if:
+          - condition: state
+            entity_id: input_boolean.noeud_essai_relais_g1
+            state: "on"
+        then:
+          - action: rest_command.noeud_sortie
+            data:
+              nom: relais
+              etat: 1
+              bail: 120
+
+  - id: noeud_essai_sorties_fin
+    alias: Nœud essai, relâcher K1 ou le relais de G1
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.noeud_essai_k1
+        to: "off"
+        variables:
+          nom: k1
+      - trigger: state
+        entity_id: input_boolean.noeud_essai_relais_g1
+        to: "off"
+        variables:
+          nom: relais
+    actions:
+      - action: rest_command.noeud_sortie
+        data:
+          nom: "{{ nom }}"
+          etat: 0
           bail: 10
