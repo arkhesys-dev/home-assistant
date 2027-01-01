@@ -15,6 +15,19 @@ input_boolean:
     name: Essai relais de G1
     icon: mdi:electric-switch
     initial: false
+  # Régulation, voir la fin du fichier. Sans « initial », l'état survit à un redémarrage.
+  thermostat_maison_demande:
+    name: Thermostat maison, demande de chauffe
+    icon: mdi:fire
+  regul_pac_agir:
+    name: Régulation PAC, agir sur la PAC
+    icon: mdi:heat-pump
+  regul_pac_retenue:
+    name: Régulation PAC, retenue décidée
+    icon: mdi:hand-back-right
+  regul_g1_agir:
+    name: Régulation G1, agir sur la pompe
+    icon: mdi:pump
 
 # Client de référence v0 — mode maker (architecture-systeme.md §2.6).
 #
@@ -1129,6 +1142,49 @@ template:
              and 400 <= states('sensor.noeud_20_signal_de_pression') | float(0) <= 4600 }}
         state: "{{ [0, (states('sensor.noeud_20_signal_de_pression') | float(0) - 500) * 5 / 4000] | max | round(2) }}"
 
+  # Régulation, voir la fin du fichier.
+  # Écart entrée moins retour du compteur @1, lissé sur 5 minutes environ.
+  - triggers:
+      - trigger: time_pattern
+        minutes: "/1"
+    sensor:
+      - name: Écart de chauffage lissé
+        unique_id: hems_regul_ecart_lisse
+        unit_of_measurement: "K"
+        state_class: measurement
+        availability: "{{ is_number(states('sensor.compteur_1_ecart')) }}"
+        state: >-
+          {% set x = states('sensor.compteur_1_ecart') | float(0) %}
+          {{ (this.state | float * 0.8 + x * 0.2) | round(2) if is_number(this.state) else x }}
+
+  - sensor:
+      # 3 W jusqu'à 2 K, 25 W à partir de 6 K, droite entre les deux.
+      - name: Régulation G1, puissance visée
+        unique_id: hems_regul_g1_puissance_visee
+        icon: mdi:pump
+        unit_of_measurement: "W"
+        device_class: power
+        state_class: measurement
+        availability: "{{ is_number(states('sensor.ecart_de_chauffage_lisse')) }}"
+        state: >-
+          {% set e = states('sensor.ecart_de_chauffage_lisse') | float(0) %}
+          {{ (3 + 22 * ([0, [1, (e - 2) / 4] | min] | max)) | round(1) }}
+
+      - name: Régulation PAC, décision
+        unique_id: hems_regul_pac_decision
+        icon: mdi:head-cog
+        state: >-
+          {% set t = states('sensor.temperature_interieure_central') %}
+          {% set seuil = (states('input_number.regul_pac_temperature_max') | float(0)
+                          - states('input_number.regul_pac_baisse') | float(0)) | round(1) %}
+          {% if is_state('input_boolean.regul_pac_retenue', 'on') %}
+            {{ 'Retenue' if is_state('input_boolean.regul_pac_agir', 'on') else 'Serait retenue' }} jusqu'à {{ seuil }} °C
+          {% elif not is_state('climate.thermostat_maison', 'heat') %}Libre, thermostat éteint
+          {% elif not is_number(t) %}Libre, sonde intérieure absente
+          {% elif states('sensor.pac_puissance_electrique') | float(0) >= 150 %}Libre, PAC en marche
+          {% elif is_state('input_boolean.thermostat_maison_demande', 'on') %}Libre, maison sous la consigne
+          {% else %}Libre{% endif %}
+
 # Alertes du nœud @20. Home Assistant prévient, il ne décide rien.
 # Identifiants d'entités : ceux que Home Assistant tire des noms ci-dessus. Les vérifier dans
 # Outils de développement › États, un ancien nom peut avoir laissé un suffixe _2.
@@ -1303,6 +1359,30 @@ input_number:
     step: 5
     unit_of_measurement: "%"
     mode: slider
+  # Régulation, voir la fin du fichier.
+  regul_g1_vitesse:
+    name: Régulation G1, vitesse
+    icon: mdi:speedometer
+    min: 5                # jamais l'arrêt
+    max: 100
+    step: 1
+    unit_of_measurement: "%"
+  regul_pac_baisse:
+    name: Régulation PAC, baisse avant reprise
+    icon: mdi:thermometer-minus
+    min: 0                # 0 veut dire jamais réglé, remplacé par 0,3 au démarrage
+    max: 1
+    step: 0.1
+    unit_of_measurement: "°C"
+    mode: box
+  regul_pac_temperature_max:
+    name: Régulation PAC, température intérieure la plus haute depuis l'arrêt
+    icon: mdi:thermometer-high
+    min: 0
+    max: 50
+    step: 0.1
+    unit_of_measurement: "°C"
+    mode: box
 
 rest_command:
   g1_pwm:
@@ -1421,3 +1501,253 @@ automation sorties_noeud:
           nom: "{{ nom }}"
           etat: 0
           bail: 10
+
+# Régulation au banc (Pierre, 2027-01-01). Mise au point ici, puis portage dans le central, qui reste le
+# chef d'orchestre. Chaque partie a son interrupteur « agir ». Éteint, elle calcule et affiche, sans rien commander.
+#
+# PAC. Quand le compresseur s'arrête, la PAC est retenue en veille (SG mode 1) tant que la maison ne se
+# refroidit pas. Elle est libérée quand la température intérieure a perdu 0,3 °C depuis son plus haut, ou passe
+# sous la consigne du thermostat. Libérée aussi si la sonde manque, si le thermostat est éteint ou sous 2 °C
+# dehors. La retenue n'arrête jamais un compresseur en marche. C'est un bail de 30 min renvoyé toutes les
+# 10 min, donc Home Assistant arrêté rend la PAC à sa loi d'eau au plus tard 30 min après.
+# L'écart entrée retour n'entre pas dans la décision. PAC arrêtée, il tombe de lui-même et bloquerait la reprise.
+#
+# G1. La puissance visée suit l'écart lissé, et la vitesse avance d'un petit pas par minute jusqu'à ce que le
+# fil jaune la confirme. La pompe doit être en profil PWM1 (premier voyant seul allumé). En PWM2 le sens est
+# inversé et la pompe s'arrête sans signal.
+climate:
+  - platform: generic_thermostat
+    name: Thermostat maison
+    unique_id: hems_thermostat_maison
+    heater: input_boolean.thermostat_maison_demande
+    target_sensor: sensor.temperature_interieure_central
+    min_temp: 15
+    max_temp: 25
+    target_temp_step: 0.5
+    precision: 0.1
+    cold_tolerance: 0.1
+    hot_tolerance: 0.1
+    # Ni target_temp ni initial_hvac_mode : la consigne et le mode choisis survivent à un redémarrage.
+
+counter:
+  regul_pac_demarrages_retenue:
+    name: Régulation PAC, démarrages pendant une retenue
+    icon: mdi:counter
+
+automation regulation_pac:
+  - id: regul_premier_reglage
+    alias: Régulation, premier réglage
+    triggers:
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: numeric_state
+        entity_id: input_number.regul_pac_baisse
+        below: 0.05
+    actions:
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.regul_pac_baisse
+        data:
+          value: 0.3
+      - action: climate.set_temperature
+        target:
+          entity_id: climate.thermostat_maison
+        data:
+          temperature: 20
+      - action: climate.set_hvac_mode
+        target:
+          entity_id: climate.thermostat_maison
+        data:
+          hvac_mode: heat
+
+  # Le compresseur tire 200 W et plus en marche, 100 W et moins à l'arrêt.
+  - id: regul_pac_arret
+    alias: Régulation PAC, retenir à l'arrêt du compresseur
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.pac_puissance_electrique
+        below: 150
+        for: "00:02:00"
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ is_state('climate.thermostat_maison', 'heat')
+             and is_state('input_boolean.thermostat_maison_demande', 'off')
+             and is_number(states('sensor.temperature_interieure_central'))
+             and states('sensor.temperature_exterieure_retenue') | float(-99) >= 2 }}
+    actions:
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.regul_pac_temperature_max
+        data:
+          value: "{{ states('sensor.temperature_interieure_central') | float }}"
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.regul_pac_retenue
+
+  - id: regul_pac_suivi
+    alias: Régulation PAC, suivre la retenue
+    mode: queued
+    triggers:
+      - trigger: time_pattern
+        minutes: "/1"
+      - trigger: state
+        entity_id:
+          - climate.thermostat_maison
+          - input_boolean.thermostat_maison_demande
+          - sensor.temperature_interieure_central
+    conditions:
+      - condition: state
+        entity_id: input_boolean.regul_pac_retenue
+        state: "on"
+    actions:
+      - variables:
+          t: "{{ states('sensor.temperature_interieure_central') | float(-99) }}"
+          haut: "{{ states('input_number.regul_pac_temperature_max') | float(0) }}"
+          baisse: "{{ states('input_number.regul_pac_baisse') | float(0.3) }}"
+      - choose:
+          # En observation, un démarrage que la retenue aurait évité. En action, une PAC sortie seule de veille.
+          - conditions: "{{ states('sensor.pac_puissance_electrique') | float(0) >= 150 }}"
+            sequence:
+              - action: counter.increment
+                target:
+                  entity_id: counter.regul_pac_demarrages_retenue
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.regul_pac_retenue
+          - conditions: >-
+              {{ not is_state('climate.thermostat_maison', 'heat')
+                 or is_state('input_boolean.thermostat_maison_demande', 'on')
+                 or states('sensor.temperature_exterieure_retenue') | float(-99) < 2
+                 or t <= (haut - baisse) | round(1) }}
+            sequence:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.regul_pac_retenue
+          - conditions: "{{ t > haut }}"
+            sequence:
+              - action: input_number.set_value
+                target:
+                  entity_id: input_number.regul_pac_temperature_max
+                data:
+                  value: "{{ t }}"
+
+  - id: regul_pac_veille
+    alias: Régulation PAC, demander ou renouveler la veille
+    triggers:
+      - trigger: state
+        entity_id:
+          - input_boolean.regul_pac_retenue
+          - input_boolean.regul_pac_agir
+        to: "on"
+      - trigger: time_pattern
+        minutes: "/10"
+    conditions:
+      - condition: state
+        entity_id:
+          - input_boolean.regul_pac_retenue
+          - input_boolean.regul_pac_agir
+        state: "on"
+    actions:
+      - action: modbus.write_register
+        data: {hub: passerelle_pac, slave: 1, address: 506, value: [1, 30]}
+
+  # Une veille demandée à la main pendant l'observation n'est pas touchée.
+  - id: regul_pac_liberer
+    alias: Régulation PAC, libérer
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.regul_pac_retenue
+        from: "on"
+        to: "off"
+        id: retenue
+      - trigger: state
+        entity_id: input_boolean.regul_pac_agir
+        from: "on"
+        to: "off"
+        id: agir
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ is_state('input_boolean.regul_pac_agir', 'on') if trigger.id == 'retenue'
+             else is_state('input_boolean.regul_pac_retenue', 'on') }}
+    actions:
+      - action: modbus.write_register
+        data: {hub: passerelle_pac, slave: 1, address: 506, value: [0, 5]}
+
+automation regulation_g1:
+  # Écart ou fil jaune illisible : plus de consigne, et la pompe en PWM1 repasse à la vitesse max au bout du bail.
+  - id: regul_g1_consigne
+    alias: Régulation G1, suivre l'écart
+    triggers:
+      - trigger: time_pattern
+        minutes: "/1"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.regul_g1_agir
+        state: "on"
+      - condition: state
+        entity_id: input_boolean.g1_essai_pwm
+        state: "off"
+      - condition: template
+        value_template: >-
+          {{ is_number(states('sensor.regulation_g1_puissance_visee'))
+             and is_number(states('sensor.g1_retour_part_haute')) }}
+    actions:
+      - variables:
+          # Le fil jaune donne 1 W par point de 1 à 75. Hors de là c'est un état, la vitesse ne bouge pas.
+          vitesse: >-
+            {% set v = states('input_number.regul_g1_vitesse') | float(100) %}
+            {% set m = states('sensor.g1_retour_part_haute') | float(0) %}
+            {% set e = states('sensor.regulation_g1_puissance_visee') | float(0) - m %}
+            {% set pas = 0 if not 1 <= m <= 75 or e | abs <= 1
+                         else ([1, [5, (e | abs / 2) | round(0)] | min] | max) * (1 if e > 0 else -1) %}
+            {{ [5, [100, v + pas] | min] | max }}
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.regul_g1_vitesse
+        data:
+          value: "{{ vitesse }}"
+      - action: rest_command.g1_pwm
+        data:
+          pct: "{{ (84 - (vitesse | float - 5) * 79 / 95) | round(0) | int }}"
+          bail: 120
+
+  - id: regul_g1_fin
+    alias: Régulation G1, rendre la pompe
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.regul_g1_agir
+        from: "on"
+        to: "off"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.g1_essai_pwm
+        state: "off"
+    actions:
+      - action: rest_command.g1_pwm
+        data:
+          pct: 0
+          bail: 10
+
+  - id: regul_g1_ne_suit_pas
+    alias: Régulation G1, la pompe ne suit pas
+    triggers:
+      - trigger: template
+        value_template: >-
+          {{ is_state('input_boolean.regul_g1_agir', 'on')
+             and is_state('input_boolean.g1_essai_pwm', 'off')
+             and (states('sensor.g1_retour_part_haute') | float(0)
+                  - states('sensor.regulation_g1_puissance_visee') | float(0)) | abs > 8 }}
+        for: "00:15:00"
+    actions:
+      - action: persistent_notification.create
+        data:
+          notification_id: regul_g1_ne_suit_pas
+          title: G1 ne suit pas la régulation
+          message: >-
+            Visé {{ states('sensor.regulation_g1_puissance_visee') }} W, fil jaune à
+            {{ states('sensor.g1_retour_part_haute') }}. Vérifier que le premier voyant de la pompe est seul
+            allumé, profil PWM1.
