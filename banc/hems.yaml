@@ -14,7 +14,7 @@ input_boolean:
   noeud_essai_relais_g1:
     name: Essai relais de G1
     icon: mdi:electric-switch
-    initial: false
+    # Sans « initial » : le relais porte le 230 V de G1, l'interrupteur garde son état après un redémarrage.
   # Régulation, voir la fin du fichier. Sans « initial », l'état survit à un redémarrage.
   thermostat_maison_demande:
     name: Thermostat maison, demande de chauffe
@@ -1445,8 +1445,9 @@ automation pompe_g1:
 # en image d'essai (controller_banc, port 8080), bouchon posé sur J8.
 #
 # Interrupteur allumé : sortie collée, consigne renvoyée toutes les minutes avec un bail de
-# 2 minutes. Éteint : relâchée tout de suite. Home Assistant ou le central arrêtés : relâchée au
-# plus tard 2 minutes après. L'état est celui que le nœud dit commander, « Nœud @20 K1 commandé »
+# 2 minutes pour K1 et de 10 minutes, le maximum du nœud, pour le relais de G1, qui tient ainsi
+# pendant un redémarrage de Home Assistant. Éteint : relâchée tout de suite. Home Assistant ou le
+# central arrêtés : relâchée à la fin du bail. L'état est celui que le nœud dit commander, « Nœud @20 K1 commandé »
 # et « Nœud @20 relais de G1 commandé » (1 collé, 0 relâché).
 automation sorties_noeud:
   - id: noeud_essai_sorties_consigne
@@ -1480,7 +1481,7 @@ automation sorties_noeud:
             data:
               nom: relais
               etat: 1
-              bail: 120
+              bail: 600
 
   - id: noeud_essai_sorties_fin
     alias: Nœud essai, relâcher K1 ou le relais de G1
